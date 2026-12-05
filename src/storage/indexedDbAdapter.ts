@@ -14,250 +14,188 @@ const STORE_ATTACHMENTS = 'attachments';
 const KEY_MAIN_DB = 'main_db';
 const KEY_VAULT_META = 'vault_meta';
 
-function openIdb(): Promise<IDBDatabase | null> {
-  if (typeof indexedDB === 'undefined') {
-    return Promise.resolve(null);
-  }
-  return new Promise((resolve) => {
-    try {
-      const req = indexedDB.open(IDB_NAME, IDB_VERSION);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains(STORE_KV)) {
-          db.createObjectStore(STORE_KV);
-        }
-        if (!db.objectStoreNames.contains(STORE_ATTACHMENTS)) {
-          db.createObjectStore(STORE_ATTACHMENTS, { keyPath: 'id' });
-        }
-      };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
-}
-
+/**
+ * IndexedDB storage adapter using a lazily pooled connection so rapid writes
+ * and attachment updates avoid repeated open/close handle thrashing.
+ */
 export class IndexedDbStorageAdapter implements IVaultStorageAdapter {
   readonly name = 'indexeddb';
+  private pendingDbPromise: Promise<IDBDatabase | null> | null = null;
 
-  async loadVault(): Promise<string | EncryptedEnvelope | null> {
-    const idb = await openIdb();
-    if (!idb) return null;
-    return new Promise((resolve) => {
+  private getConnection(): Promise<IDBDatabase | null> {
+    if (typeof indexedDB === 'undefined') {
+      return Promise.resolve(null);
+    }
+    if (this.pendingDbPromise) {
+      return this.pendingDbPromise;
+    }
+
+    const promise = new Promise<IDBDatabase | null>((resolve) => {
       try {
-        const tx = idb.transaction(STORE_KV, 'readonly');
-        const req = tx.objectStore(STORE_KV).get(KEY_MAIN_DB);
+        const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(STORE_KV)) {
+            db.createObjectStore(STORE_KV);
+          }
+          if (!db.objectStoreNames.contains(STORE_ATTACHMENTS)) {
+            db.createObjectStore(STORE_ATTACHMENTS, { keyPath: 'id' });
+          }
+        };
         req.onsuccess = () => {
-          idb.close();
-          resolve((req.result as string | EncryptedEnvelope | undefined) ?? null);
+          const db = req.result;
+          db.onversionchange = () => {
+            db.close();
+            this.pendingDbPromise = null;
+          };
+          db.onclose = () => {
+            this.pendingDbPromise = null;
+          };
+          resolve(db);
         };
         req.onerror = () => {
-          idb.close();
+          this.pendingDbPromise = null;
           resolve(null);
         };
       } catch {
-        idb.close();
+        this.pendingDbPromise = null;
         resolve(null);
+      }
+    });
+
+    this.pendingDbPromise = promise;
+    return promise;
+  }
+
+  private async runRead<T>(
+    storeName: string,
+    op: (store: IDBObjectStore) => IDBRequest,
+    fallback: T,
+  ): Promise<T> {
+    const idb = await this.getConnection();
+    if (!idb) return fallback;
+    return new Promise((resolve) => {
+      try {
+        const tx = idb.transaction(storeName, 'readonly');
+        const req = op(tx.objectStore(storeName));
+        req.onsuccess = () => resolve((req.result as T | undefined) ?? fallback);
+        req.onerror = () => resolve(fallback);
+      } catch {
+        this.pendingDbPromise = null;
+        resolve(fallback);
       }
     });
   }
 
-  async saveVault(payload: string | EncryptedEnvelope): Promise<void> {
-    const idb = await openIdb();
+  private async runWrite(
+    storeNames: string | string[],
+    op: (tx: IDBTransaction) => void,
+    errorMessage: string,
+    ignoreErrors = false,
+  ): Promise<void> {
+    const idb = await this.getConnection();
     if (!idb) return;
     return new Promise((resolve, reject) => {
       try {
-        const tx = idb.transaction(STORE_KV, 'readwrite');
-        tx.objectStore(STORE_KV).put(payload, KEY_MAIN_DB);
-        tx.oncomplete = () => {
-          idb.close();
-          resolve();
-        };
+        const tx = idb.transaction(storeNames, 'readwrite');
+        op(tx);
+        tx.oncomplete = () => resolve();
         tx.onerror = () => {
-          idb.close();
-          reject(tx.error ?? new Error('Failed to persist vault to IndexedDB.'));
+          if (ignoreErrors) resolve();
+          else reject(tx.error ?? new Error(errorMessage));
         };
         tx.onabort = () => {
-          idb.close();
-          reject(tx.error ?? new Error('IndexedDB vault write aborted.'));
+          if (ignoreErrors) resolve();
+          else reject(tx.error ?? new Error(errorMessage));
         };
       } catch (err) {
-        idb.close();
-        reject(
-          err instanceof Error
-            ? err
-            : new Error('Failed to persist vault to IndexedDB.'),
-        );
+        this.pendingDbPromise = null;
+        if (ignoreErrors) resolve();
+        else reject(err instanceof Error ? err : new Error(errorMessage));
       }
     });
   }
 
-  async loadVaultMeta(): Promise<VaultMetaRecord | null> {
-    const idb = await openIdb();
-    if (!idb) return null;
-    return new Promise((resolve) => {
-      try {
-        const tx = idb.transaction(STORE_KV, 'readonly');
-        const req = tx.objectStore(STORE_KV).get(KEY_VAULT_META);
-        req.onsuccess = () => {
-          idb.close();
-          resolve((req.result as VaultMetaRecord | undefined) ?? null);
-        };
-        req.onerror = () => {
-          idb.close();
-          resolve(null);
-        };
-      } catch {
-        idb.close();
-        resolve(null);
-      }
-    });
+  loadVault(): Promise<string | EncryptedEnvelope | null> {
+    return this.runRead<string | EncryptedEnvelope | null>(
+      STORE_KV,
+      (store) => store.get(KEY_MAIN_DB),
+      null,
+    );
   }
 
-  async saveVaultMeta(meta: VaultMetaRecord | null): Promise<void> {
-    const idb = await openIdb();
-    if (!idb) return;
-    return new Promise((resolve, reject) => {
-      try {
-        const tx = idb.transaction(STORE_KV, 'readwrite');
-        if (meta) {
-          tx.objectStore(STORE_KV).put(meta, KEY_VAULT_META);
-        } else {
-          tx.objectStore(STORE_KV).delete(KEY_VAULT_META);
-        }
-        tx.oncomplete = () => {
-          idb.close();
-          resolve();
-        };
-        tx.onerror = () => {
-          idb.close();
-          reject(tx.error ?? new Error('Failed to persist vault metadata.'));
-        };
-      } catch (err) {
-        idb.close();
-        reject(
-          err instanceof Error
-            ? err
-            : new Error('Failed to persist vault metadata.'),
-        );
-      }
-    });
+  saveVault(payload: string | EncryptedEnvelope): Promise<void> {
+    return this.runWrite(
+      STORE_KV,
+      (tx) => tx.objectStore(STORE_KV).put(payload, KEY_MAIN_DB),
+      'Failed to persist vault to IndexedDB.',
+    );
   }
 
-  async loadAttachments(): Promise<AttachmentRecord[]> {
-    const idb = await openIdb();
-    if (!idb) return [];
-    return new Promise((resolve) => {
-      try {
-        const tx = idb.transaction(STORE_ATTACHMENTS, 'readonly');
-        const req = tx.objectStore(STORE_ATTACHMENTS).getAll();
-        req.onsuccess = () => {
-          idb.close();
-          resolve((req.result as AttachmentRecord[] | undefined) ?? []);
-        };
-        req.onerror = () => {
-          idb.close();
-          resolve([]);
-        };
-      } catch {
-        idb.close();
-        resolve([]);
-      }
-    });
+  loadVaultMeta(): Promise<VaultMetaRecord | null> {
+    return this.runRead<VaultMetaRecord | null>(
+      STORE_KV,
+      (store) => store.get(KEY_VAULT_META),
+      null,
+    );
   }
 
-  async saveAttachment(attachment: AttachmentRecord): Promise<void> {
-    const idb = await openIdb();
-    if (!idb) return;
-    return new Promise((resolve, reject) => {
-      try {
-        const tx = idb.transaction(STORE_ATTACHMENTS, 'readwrite');
-        tx.objectStore(STORE_ATTACHMENTS).put(attachment);
-        tx.oncomplete = () => {
-          idb.close();
-          resolve();
-        };
-        tx.onerror = () => {
-          idb.close();
-          reject(tx.error ?? new Error('Failed to persist attachment to IndexedDB.'));
-        };
-      } catch (err) {
-        idb.close();
-        reject(
-          err instanceof Error
-            ? err
-            : new Error('Failed to persist attachment to IndexedDB.'),
-        );
-      }
-    });
+  saveVaultMeta(meta: VaultMetaRecord | null): Promise<void> {
+    return this.runWrite(
+      STORE_KV,
+      (tx) => {
+        const store = tx.objectStore(STORE_KV);
+        if (meta) store.put(meta, KEY_VAULT_META);
+        else store.delete(KEY_VAULT_META);
+      },
+      'Failed to persist vault metadata.',
+    );
   }
 
-  async deleteAttachment(id: string): Promise<void> {
-    const idb = await openIdb();
-    if (!idb) return;
-    return new Promise((resolve) => {
-      try {
-        const tx = idb.transaction(STORE_ATTACHMENTS, 'readwrite');
-        tx.objectStore(STORE_ATTACHMENTS).delete(id);
-        tx.oncomplete = () => {
-          idb.close();
-          resolve();
-        };
-        tx.onerror = () => {
-          idb.close();
-          resolve();
-        };
-      } catch {
-        idb.close();
-        resolve();
-      }
-    });
+  loadAttachments(): Promise<AttachmentRecord[]> {
+    return this.runRead<AttachmentRecord[]>(
+      STORE_ATTACHMENTS,
+      (store) => store.getAll(),
+      [],
+    );
   }
 
-  async clearAttachments(): Promise<void> {
-    const idb = await openIdb();
-    if (!idb) return;
-    return new Promise((resolve) => {
-      try {
-        const tx = idb.transaction(STORE_ATTACHMENTS, 'readwrite');
-        tx.objectStore(STORE_ATTACHMENTS).clear();
-        tx.oncomplete = () => {
-          idb.close();
-          resolve();
-        };
-        tx.onerror = () => {
-          idb.close();
-          resolve();
-        };
-      } catch {
-        idb.close();
-        resolve();
-      }
-    });
+  saveAttachment(attachment: AttachmentRecord): Promise<void> {
+    return this.runWrite(
+      STORE_ATTACHMENTS,
+      (tx) => tx.objectStore(STORE_ATTACHMENTS).put(attachment),
+      'Failed to persist attachment to IndexedDB.',
+    );
   }
 
-  async clearAll(): Promise<void> {
-    const idb = await openIdb();
-    if (!idb) return;
-    return new Promise((resolve) => {
-      try {
-        const tx = idb.transaction([STORE_KV, STORE_ATTACHMENTS], 'readwrite');
+  deleteAttachment(id: string): Promise<void> {
+    return this.runWrite(
+      STORE_ATTACHMENTS,
+      (tx) => tx.objectStore(STORE_ATTACHMENTS).delete(id),
+      'Failed to delete attachment from IndexedDB.',
+      true,
+    );
+  }
+
+  clearAttachments(): Promise<void> {
+    return this.runWrite(
+      STORE_ATTACHMENTS,
+      (tx) => tx.objectStore(STORE_ATTACHMENTS).clear(),
+      'Failed to clear attachments from IndexedDB.',
+      true,
+    );
+  }
+
+  clearAll(): Promise<void> {
+    return this.runWrite(
+      [STORE_KV, STORE_ATTACHMENTS],
+      (tx) => {
         tx.objectStore(STORE_KV).clear();
         tx.objectStore(STORE_ATTACHMENTS).clear();
-        tx.oncomplete = () => {
-          idb.close();
-          resolve();
-        };
-        tx.onerror = () => {
-          idb.close();
-          resolve();
-        };
-      } catch {
-        idb.close();
-        resolve();
-      }
-    });
+      },
+      'Failed to clear IndexedDB stores.',
+      true,
+    );
   }
 }
 

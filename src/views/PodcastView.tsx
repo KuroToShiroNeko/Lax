@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Mic, Pause, Play, Trash2 } from 'lucide-react';
 import { useLaxDb } from '../context/LaxDbContext';
+import { WindowedList } from '../components/common/WindowedList';
 import { compilePodcastScriptFromNotes } from '../services/aiService';
 import { formatShortDate } from '../utils/time';
 
@@ -9,9 +10,12 @@ interface PodcastViewProps {
   onCreateNote: () => void;
 }
 
+const MAX_SOURCE_CHIPS = 30;
+
 export function PodcastView({ onBack, onCreateNote }: PodcastViewProps) {
   const { db, activeNotes, createPodcast, deletePodcast } = useLaxDb();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [filterQuery, setFilterQuery] = useState('');
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -25,6 +29,14 @@ export function PodcastView({ onBack, onCreateNote }: PodcastViewProps) {
       }
     };
   }, [speechSupported]);
+
+  const visibleNotes = useMemo(() => {
+    const q = filterQuery.trim().toLowerCase();
+    const filtered = q
+      ? activeNotes.filter((n) => n.title.toLowerCase().includes(q))
+      : activeNotes;
+    return filtered.slice(0, MAX_SOURCE_CHIPS);
+  }, [activeNotes, filterQuery]);
 
   const toggleNote = (id: string) => {
     setSelectedIds((prev) =>
@@ -117,8 +129,18 @@ export function PodcastView({ onBack, onCreateNote }: PodcastViewProps) {
             </div>
           ) : (
             <>
+              {activeNotes.length > 12 && (
+                <input
+                  type="search"
+                  value={filterQuery}
+                  onChange={(e) => setFilterQuery(e.target.value)}
+                  placeholder="Filter notes for podcast..."
+                  aria-label="Filter podcast source notes"
+                  className="w-full glass-pill rounded-full px-3.5 py-2 text-xs text-white placeholder:text-zinc-500 focus:outline-none"
+                />
+              )}
               <div className="flex flex-wrap gap-2">
-                {activeNotes.map((note) => {
+                {visibleNotes.map((note) => {
                   const active = selectedIds.includes(note.id);
                   return (
                     <button
@@ -158,58 +180,60 @@ export function PodcastView({ onBack, onCreateNote }: PodcastViewProps) {
               </p>
             </div>
           ) : (
-            db.podcasts.map((ep) => {
-              const isPlaying = playingId === ep.id;
-              return (
-                <div
-                  key={ep.id}
-                  className="glass-pill rounded-[24px] p-4 space-y-2.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-medium text-white truncate">
-                        {ep.title}
-                      </h3>
-                      <p className="text-[10px] text-zinc-500">
-                        {formatShortDate(ep.createdAt)} ·{' '}
-                        {ep.sourceNoteIds.length} source note(s)
-                      </p>
+            <WindowedList
+              items={db.podcasts}
+              keyExtractor={(ep) => ep.id}
+              className="space-y-3"
+              renderItem={(ep) => {
+                const isPlaying = playingId === ep.id;
+                return (
+                  <div className="glass-pill rounded-[24px] p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-medium text-white truncate">
+                          {ep.title}
+                        </h3>
+                        <p className="text-[10px] text-zinc-500">
+                          {formatShortDate(ep.createdAt)} ·{' '}
+                          {ep.sourceNoteIds.length} source note(s)
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handlePlayToggle(ep.id, ep.script)}
+                          aria-label={isPlaying ? 'Stop playback' : 'Play episode'}
+                          className="w-9 h-9 nav-pill-purple rounded-full flex items-center justify-center text-white"
+                        >
+                          {isPlaying ? (
+                            <Pause className="w-4 h-4" />
+                          ) : (
+                            <Play className="w-4 h-4" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isPlaying && speechSupported) {
+                              window.speechSynthesis.cancel();
+                              setPlayingId(null);
+                            }
+                            deletePodcast(ep.id);
+                          }}
+                          aria-label="Delete episode"
+                          className="w-9 h-9 glass-pill rounded-full flex items-center justify-center text-zinc-400 hover:text-red-300"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handlePlayToggle(ep.id, ep.script)}
-                        aria-label={isPlaying ? 'Stop playback' : 'Play episode'}
-                        className="w-9 h-9 nav-pill-purple rounded-full flex items-center justify-center text-white"
-                      >
-                        {isPlaying ? (
-                          <Pause className="w-4 h-4" />
-                        ) : (
-                          <Play className="w-4 h-4" />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (isPlaying && speechSupported) {
-                            window.speechSynthesis.cancel();
-                            setPlayingId(null);
-                          }
-                          deletePodcast(ep.id);
-                        }}
-                        aria-label="Delete episode"
-                        className="w-9 h-9 glass-pill rounded-full flex items-center justify-center text-zinc-400 hover:text-red-300"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
+                    <p className="text-xs text-zinc-400 whitespace-pre-wrap line-clamp-3">
+                      {ep.script}
+                    </p>
                   </div>
-                  <p className="text-[11px] text-zinc-400 whitespace-pre-line line-clamp-3 leading-relaxed">
-                    {ep.script}
-                  </p>
-                </div>
-              );
-            })
+                );
+              }}
+            />
           )}
         </section>
       </div>

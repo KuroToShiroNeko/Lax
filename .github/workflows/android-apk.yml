@@ -46,14 +46,14 @@ jobs:
       - name: Sync Capacitor Android project
         run: npx cap sync android
 
-      - name: Build Debug APK
+      - name: Build Signed Release & Debug APKs
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug assembleRelease
 
-      - name: Rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Lax.apk
+      - name: Stage APK
+        run: cp android/app/build/outputs/apk/release/app-release.apk Lax.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -64,8 +64,8 @@ jobs:
       - name: Publish Latest APK Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1
-          name: Lax Android APK (v1)
+          tag_name: v1.1
+          name: Lax Android APK (v1.1)
           files: Lax.apk
           prerelease: false
         env:

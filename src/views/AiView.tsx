@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { FilePlus, Send, Settings, Sparkles, Trash2 } from 'lucide-react';
 import { useLaxDb } from '../context/LaxDbContext';
+import { WindowedList } from '../components/common/WindowedList';
+import { InlineMarkdown } from '../editor/components/InlineMarkdown';
 import {
   AI_PROVIDER_PRESETS,
   AiNotConfiguredError,
@@ -23,14 +25,25 @@ const QUICK_PROMPTS = [
   'Create a structured study guide',
 ];
 
+const MAX_CHIP_PILLS = 30;
+
 export function AiView({
   mode,
   onOpenSettings,
   onNoteCreated,
   onOpenCitedNote,
 }: AiViewProps) {
-  const { db, activeNotes, appendChatMessage, clearChat, createNote } = useLaxDb();
+  const {
+    db,
+    activeNotes,
+    attachments,
+    vaultIndex,
+    appendChatMessage,
+    clearChat,
+    createNote,
+  } = useLaxDb();
   const [prompt, setPrompt] = useState('');
+  const [chipQuery, setChipQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedNoteIds, setSelectedNoteIds] = useState<string[]>([]);
@@ -40,6 +53,14 @@ export function AiView({
   const providerPreset = AI_PROVIDER_PRESETS[providerId];
   const activeModel =
     db.profile.aiProvider?.model || providerPreset.defaultModel;
+
+  const visibleChipNotes = useMemo(() => {
+    const q = chipQuery.trim().toLowerCase();
+    const list = q
+      ? activeNotes.filter((n) => n.title.toLowerCase().includes(q))
+      : activeNotes;
+    return list.slice(0, MAX_CHIP_PILLS);
+  }, [activeNotes, chipQuery]);
 
   const toggleNoteSelection = (id: string) => {
     setSelectedNoteIds((prev) =>
@@ -65,6 +86,7 @@ export function AiView({
         prompt: trimmed,
         notes: contextNotes,
         config: db.profile.aiProvider,
+        index: vaultIndex,
       });
       appendChatMessage({ role: 'assistant', content: reply });
     } catch (err) {
@@ -168,10 +190,10 @@ export function AiView({
       )}
 
       {activeNotes.length > 0 && (
-        <div className="mb-3">
-          <div className="flex items-center justify-between mb-2">
+        <div className="mb-3 space-y-2">
+          <div className="flex items-center justify-between">
             <span className="text-[11px] text-zinc-500">
-              Context notes ({selectedNoteIds.length || 'all'})
+              Context notes ({selectedNoteIds.length || 'auto-ranked'})
             </span>
             {selectedNoteIds.length > 0 && (
               <button
@@ -183,8 +205,18 @@ export function AiView({
               </button>
             )}
           </div>
+          {activeNotes.length > 12 && (
+            <input
+              type="search"
+              value={chipQuery}
+              onChange={(e) => setChipQuery(e.target.value)}
+              placeholder="Filter context notes..."
+              aria-label="Filter context notes"
+              className="w-full glass-pill rounded-full px-3.5 py-1.5 text-[11px] text-white placeholder:text-zinc-500 focus:outline-none"
+            />
+          )}
           <div className="flex gap-2 overflow-x-auto hide-scrollbar">
-            {activeNotes.map((note) => {
+            {visibleChipNotes.map((note) => {
               const active = selectedNoteIds.includes(note.id);
               return (
                 <button
@@ -239,47 +271,38 @@ export function AiView({
             </p>
           </div>
         ) : (
-          db.chatSessions.map((msg) => (
-            <div
-              key={msg.id}
-              className={`rounded-[24px] p-4 text-xs leading-relaxed ${
-                msg.role === 'user'
-                  ? 'bg-white/10 text-white ml-8'
-                  : 'glass-pill text-zinc-200 mr-4'
-              }`}
-            >
-              <p className="whitespace-pre-wrap">
-                {msg.content.split(/(\[\[[^[\]]+\]\])/g).map((part, idx) => {
-                  const m = part.match(/^\[\[([^[\]|]+?)(?:\|([^[\]]+?))?\]\]$/);
-                  if (m && onOpenCitedNote) {
-                    const target = m[1].trim();
-                    const label = m[2]?.trim() || target;
-                    return (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => onOpenCitedNote(target)}
-                        className="text-[#A78BFA] hover:underline font-semibold mx-0.5"
-                      >
-                        [[{label}]]
-                      </button>
-                    );
-                  }
-                  return <React.Fragment key={idx}>{part}</React.Fragment>;
-                })}
-              </p>
-              {msg.role === 'assistant' && (
-                <button
-                  type="button"
-                  onClick={() => handleSaveReplyAsNote(msg.content)}
-                  className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-[#FF8C69] hover:underline"
-                >
-                  <FilePlus className="w-3.5 h-3.5" />
-                  Save as Note
-                </button>
-              )}
-            </div>
-          ))
+          <WindowedList
+            items={db.chatSessions}
+            keyExtractor={(msg) => msg.id}
+            className="space-y-3"
+            renderItem={(msg) => (
+              <div
+                className={`rounded-[24px] p-4 text-xs leading-relaxed ${
+                  msg.role === 'user'
+                    ? 'bg-white/10 text-white ml-8'
+                    : 'glass-pill text-zinc-200 mr-4'
+                }`}
+              >
+                <div className="whitespace-pre-wrap">
+                  <InlineMarkdown
+                    text={msg.content}
+                    attachments={attachments}
+                    onOpenWikilink={(target) => onOpenCitedNote?.(target)}
+                  />
+                </div>
+                {msg.role === 'assistant' && (
+                  <button
+                    type="button"
+                    onClick={() => handleSaveReplyAsNote(msg.content)}
+                    className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-[#FF8C69] hover:underline"
+                  >
+                    <FilePlus className="w-3.5 h-3.5" />
+                    Save as Note
+                  </button>
+                )}
+              </div>
+            )}
+          />
         )}
       </div>
 
