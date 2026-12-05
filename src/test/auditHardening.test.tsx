@@ -1,18 +1,26 @@
-import { act, render, screen } from '@testing-library/react';
+import { useRef, useState } from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { zlibSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
 import { AppErrorBoundary } from '../components/common/AppErrorBoundary';
+import { createLaxDb } from '../db/laxDb';
 import { useAppEnvironment } from '../hooks/useAppEnvironment';
+import { useModalAccessibility } from '../hooks/useModalAccessibility';
 import {
   exportWorkspaceToZip,
   importWorkspaceFromZip,
 } from '../markdown/zipWorkspace';
 import { createEmptyDatabase } from '../db/schema';
+import type { IVaultStorageAdapter, VaultMetaRecord } from '../storage/adapter';
 import {
   generateSaltBase64,
   hashPassphraseVerifier,
   verifyPassphrase,
 } from '../storage/crypto';
-import { ingestAttachmentFile } from '../utils/attachments';
+import {
+  extractPdfTextFromBuffer,
+  ingestAttachmentFile,
+} from '../utils/attachments';
 import { getLocalIsoDate } from '../utils/time';
 
 describe('Audit Hardening Regression Suite', () => {
@@ -132,5 +140,125 @@ describe('Audit Hardening Regression Suite', () => {
     expect(document.documentElement.dataset.theme).toBe('light');
 
     window.matchMedia = originalMatchMedia;
+  });
+
+  it('extracts text from compressed FlateDecode PDF streams (Tj and TJ)', () => {
+    const streamContent = 'BT (Compressed Lax Notes) Tj [(Offline ) -20 (Indexing)] TJ ET';
+    const compressed = zlibSync(new TextEncoder().encode(streamContent));
+    const header = new TextEncoder().encode(
+      '%PDF-1.4\n1 0 obj\n<< /Length ' +
+        compressed.length +
+        ' /Filter /FlateDecode >>\nstream\n',
+    );
+    const footer = new TextEncoder().encode('\nendstream\nendobj\n%%EOF');
+    const pdfBytes = new Uint8Array(header.length + compressed.length + footer.length);
+    pdfBytes.set(header, 0);
+    pdfBytes.set(compressed, header.length);
+    pdfBytes.set(footer, header.length + compressed.length);
+
+    const extracted = extractPdfTextFromBuffer(pdfBytes.buffer);
+    expect(extracted).toContain('Compressed Lax Notes');
+    expect(extracted).toContain('Offline Indexing');
+  });
+
+  it('unlocks encrypted vaults using adapter metadata fallback and surfaces persistence failures', async () => {
+    let vaultBlob: string | null = null;
+    let vaultMeta: VaultMetaRecord | null = null;
+    let failWrites = false;
+
+    const adapter: IVaultStorageAdapter = {
+      name: 'memory-test',
+      loadVault: async () => vaultBlob,
+      saveVault: async (payload) => {
+        if (failWrites) throw new Error('Simulated disk full error');
+        vaultBlob = typeof payload === 'string' ? payload : JSON.stringify(payload);
+      },
+      loadVaultMeta: async () => vaultMeta,
+      saveVaultMeta: async (meta) => {
+        vaultMeta = meta;
+      },
+    };
+
+    const dbApi = createLaxDb(window.localStorage, adapter);
+    dbApi.notesRepo.create({ title: 'Secret Blueprint', content: 'Encrypted body' });
+    await dbApi.vaultSecurity.enable('vault-secret-99', true);
+    await dbApi.flushPersistence();
+
+    expect(vaultMeta).not.toBeNull();
+    expect(typeof vaultBlob).toBe('string');
+
+    // Clear localStorage completely to simulate browser storage eviction while IDB survives
+    window.localStorage.clear();
+    dbApi.vaultSecurity.lock();
+
+    const unlocked = await dbApi.vaultSecurity.unlock('vault-secret-99');
+    expect(unlocked).toBe(true);
+    expect(dbApi.notesRepo.list().some((n) => n.title === 'Secret Blueprint')).toBe(
+      true,
+    );
+
+    const observedErrors: Array<string | null> = [];
+    dbApi.subscribePersistenceError((msg) => observedErrors.push(msg));
+    failWrites = true;
+    dbApi.notesRepo.create({ title: 'Fails to flush', content: 'Test' });
+    await dbApi.flushPersistence();
+    expect(observedErrors).toContain('Simulated disk full error');
+  });
+
+  it('preserves note IDs without duplicating notes on ZIP export/re-import round-trip', () => {
+    const dbApi = createLaxDb(window.localStorage, null);
+    const created = dbApi.notesRepo.create({
+      title: 'Roundtrip Spec',
+      content: 'Initial markdown body',
+    });
+    const zipBytes = dbApi.exportZipBytes();
+    const res = dbApi.importZipBytes(zipBytes);
+    expect(res.importedNotes).toBe(1);
+    const matching = dbApi.notesRepo
+      .list()
+      .filter((n) => n.title === 'Roundtrip Spec');
+    expect(matching).toHaveLength(1);
+    expect(matching[0].id).toBe(created.id);
+  });
+
+  it('traps Tab focus inside an open modal and restores focus on close', () => {
+    function ModalHarness() {
+      const [open, setOpen] = useState(false);
+      const ref = useRef<HTMLDivElement | null>(null);
+      useModalAccessibility(open, ref);
+
+      return (
+        <div>
+          <button type="button" onClick={() => setOpen(true)}>
+            Trigger
+          </button>
+          {open && (
+            <div ref={ref} role="dialog" aria-modal="true">
+              <button type="button">First</button>
+              <button type="button" onClick={() => setOpen(false)}>
+                Last
+              </button>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    render(<ModalHarness />);
+    const trigger = screen.getByRole('button', { name: 'Trigger' });
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const first = screen.getByRole('button', { name: 'First' });
+    const last = screen.getByRole('button', { name: 'Last' });
+    last.focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(document.activeElement).toBe(first);
+
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(last);
+
+    fireEvent.click(last);
+    expect(document.activeElement).toBe(trigger);
   });
 });

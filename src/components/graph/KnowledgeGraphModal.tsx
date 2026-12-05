@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X, ZoomIn, ZoomOut } from 'lucide-react';
 import type { NoteRecord } from '../../types/lax';
 import { extractWikilinks, getAllNoteTags } from '../../markdown/parsers';
+import { useModalAccessibility } from '../../hooks/useModalAccessibility';
 
 interface KnowledgeGraphModalProps {
   open: boolean;
@@ -35,6 +36,8 @@ export function KnowledgeGraphModal({
   onSelectNote,
 }: KnowledgeGraphModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useModalAccessibility(open, dialogRef);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [showTagHubs, setShowTagHubs] = useState(true);
@@ -216,6 +219,7 @@ export function KnowledgeGraphModal({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="Knowledge Graph"

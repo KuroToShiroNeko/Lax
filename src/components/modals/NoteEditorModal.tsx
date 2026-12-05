@@ -17,6 +17,7 @@ import type {
   NoteRecord,
 } from '../../types/lax';
 import { useLaxDb } from '../../context/LaxDbContext';
+import { useModalAccessibility } from '../../hooks/useModalAccessibility';
 import { HybridMarkdownEditor } from '../../editor/HybridMarkdownEditor';
 import {
   extractBacklinks,
@@ -94,6 +95,9 @@ export function NoteEditorModal({
   const [error, setError] = useState<string | null>(null);
 
   const flushEditorRef = useRef<(() => string) | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useModalAccessibility(open, dialogRef);
 
   useEffect(() => {
     if (!open) return;
@@ -225,6 +229,7 @@ export function NoteEditorModal({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label={note ? 'Edit Note' : 'New Note'}

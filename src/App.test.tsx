@@ -1,6 +1,15 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
+
+async function renderApp() {
+  let rendered!: ReturnType<typeof render>;
+  await act(async () => {
+    rendered = render(<App />);
+    await Promise.resolve();
+  });
+  return rendered;
+}
 
 describe('Lax App', () => {
   beforeEach(() => {
@@ -10,8 +19,9 @@ describe('Lax App', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
-  it('renders empty state with zero stock data or fake status bar', () => {
-    render(<App />);
+
+  it('renders empty state with zero stock data or fake status bar', async () => {
+    await renderApp();
 
     expect(screen.queryByText(/Josh/i)).not.toBeInTheDocument();
     expect(screen.queryByText('9:41')).not.toBeInTheDocument();
@@ -22,8 +32,8 @@ describe('Lax App', () => {
     expect(screen.getByText('No notes yet')).toBeInTheDocument();
   });
 
-  it('creates a folder and a note in hybrid editor and persists them', () => {
-    const { unmount } = render(<App />);
+  it('creates a folder and a note in hybrid editor and persists them', async () => {
+    const { unmount } = await renderApp();
 
     fireEvent.click(screen.getByText('No folders yet'));
     fireEvent.change(screen.getByPlaceholderText('Folder name...'), {
@@ -48,7 +58,7 @@ describe('Lax App', () => {
     expect(screen.getByText('Roadmap')).toBeInTheDocument();
 
     unmount();
-    render(<App />);
+    await renderApp();
     expect(screen.getByText('Projects')).toBeInTheDocument();
     expect(screen.getByText('Roadmap')).toBeInTheDocument();
 
@@ -61,8 +71,8 @@ describe('Lax App', () => {
     expect(screen.getByText('Done (1)')).toBeInTheDocument();
   });
 
-  it('supports switching between OpenAI, Anthropic, Grok, Gemini, and Ollama in Settings', () => {
-    render(<App />);
+  it('supports switching between OpenAI, Anthropic, Grok, Gemini, and Ollama in Settings', async () => {
+    await renderApp();
 
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     fireEvent.click(screen.getByRole('radio', { name: 'Gemini' }));
@@ -79,8 +89,8 @@ describe('Lax App', () => {
     expect(screen.getByText(/Gemini · gemini-4-hydrogen/)).toBeInTheDocument();
   });
 
-  it('opens Command Palette with Ctrl+K and navigates to Database Table/Board view', () => {
-    render(<App />);
+  it('opens Command Palette with Ctrl+K and navigates to Database Table/Board view', async () => {
+    await renderApp();
 
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     expect(screen.getByRole('dialog', { name: 'Command Palette' })).toBeInTheDocument();
@@ -90,10 +100,9 @@ describe('Lax App', () => {
     expect(screen.getAllByText('Unassigned').length).toBeGreaterThanOrEqual(1);
   });
 
-  it('excludes soft-deleted notes from FoldersView, NotesView, and AiView context chips', () => {
-    render(<App />);
+  it('excludes soft-deleted notes from FoldersView, NotesView, and AiView context chips', async () => {
+    await renderApp();
 
-    // Create a note and assign it
     fireEvent.click(screen.getByText('No notes yet'));
     fireEvent.change(screen.getByPlaceholderText('Note title...'), {
       target: { value: 'Temporary Scratchpad' },
@@ -101,11 +110,9 @@ describe('Lax App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(screen.getByText('Temporary Scratchpad')).toBeInTheDocument();
 
-    // Open and delete it
     fireEvent.click(screen.getByText('Temporary Scratchpad'));
     fireEvent.click(screen.getByRole('button', { name: 'Delete note' }));
 
-    // Confirm gone from Home / NotesView / Lax AI context
     expect(screen.queryByText('Temporary Scratchpad')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'My Notes' }));
@@ -115,8 +122,8 @@ describe('Lax App', () => {
     expect(screen.queryByText('Temporary Scratchpad')).not.toBeInTheDocument();
   });
 
-  it('allows skipping the opening animation and replaying it from Settings', () => {
-    render(<App />);
+  it('allows skipping the opening animation and replaying it from Settings', async () => {
+    await renderApp();
 
     expect(
       screen.getByRole('region', { name: 'Lax opening animation' }),

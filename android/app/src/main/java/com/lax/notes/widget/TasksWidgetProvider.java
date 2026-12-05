@@ -25,10 +25,16 @@ public class TasksWidgetProvider extends AppWidgetProvider {
     @Override
     public void onReceive(Context context, Intent intent) {
         super.onReceive(context, intent);
+        if (intent == null || context == null) return;
         if (ACTION_TOGGLE_TASK.equals(intent.getAction())) {
             String noteId = intent.getStringExtra(EXTRA_TASK_NOTE_ID);
             int lineIndex = intent.getIntExtra(EXTRA_TASK_LINE_INDEX, -1);
-            if (LaxWidgetStore.toggleTaskInSnapshot(context, noteId, lineIndex)) {
+            if (
+                noteId != null &&
+                !noteId.isEmpty() &&
+                lineIndex >= 0 &&
+                LaxWidgetStore.toggleTaskInSnapshot(context, noteId, lineIndex)
+            ) {
                 LaxWidgetUpdater.refreshAllWidgets(context);
                 LaxWidgetPlugin.dispatchNativeToggleEvent();
             }

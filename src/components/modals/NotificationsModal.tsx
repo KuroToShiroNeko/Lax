@@ -1,5 +1,7 @@
+import { useRef } from 'react';
 import { BellOff, CheckCheck, Trash2, X } from 'lucide-react';
 import { useLaxDb } from '../../context/LaxDbContext';
+import { useModalAccessibility } from '../../hooks/useModalAccessibility';
 import { formatDateTime } from '../../utils/time';
 
 interface NotificationsModalProps {
@@ -9,11 +11,14 @@ interface NotificationsModalProps {
 
 export function NotificationsModal({ open, onClose }: NotificationsModalProps) {
   const { db, markAllNotificationsRead, clearNotifications } = useLaxDb();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useModalAccessibility(open, dialogRef);
 
   if (!open) return null;
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="Notifications"

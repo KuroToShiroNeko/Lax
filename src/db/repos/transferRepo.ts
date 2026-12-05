@@ -71,21 +71,45 @@ export function createTransferHandlers(
       }
     }
     let count = 0;
+    const activeNotes = notesRepo.list();
     for (const noteInput of parsed.notes) {
       const folderId = noteInput.folderName
         ? folderIdByName.get(noteInput.folderName.toLowerCase()) ?? null
         : null;
-      notesRepo.create({
-        title: noteInput.title,
-        content: noteInput.content,
-        category: noteInput.category,
-        folderId,
-        pinned: noteInput.pinned,
-        isDaily: Boolean(noteInput.dailyDate),
-        dailyDate: noteInput.dailyDate,
-        properties: noteInput.properties,
-        propertyTypes: noteInput.propertyTypes,
-      });
+      const existingById = noteInput.id
+        ? notesRepo.getById(noteInput.id)
+        : null;
+      const existingDaily =
+        !existingById && noteInput.dailyDate
+          ? activeNotes.find(
+              (n) => n.isDaily && n.dailyDate === noteInput.dailyDate,
+            ) ?? null
+          : null;
+      const target = existingById ?? existingDaily;
+      if (target) {
+        notesRepo.update(target.id, {
+          title: noteInput.title,
+          content: noteInput.content,
+          category: noteInput.category,
+          folderId: folderId ?? target.folderId,
+          pinned: noteInput.pinned,
+          properties: noteInput.properties,
+          propertyTypes: noteInput.propertyTypes,
+        });
+      } else {
+        notesRepo.create({
+          id: noteInput.id,
+          title: noteInput.title,
+          content: noteInput.content,
+          category: noteInput.category,
+          folderId,
+          pinned: noteInput.pinned,
+          isDaily: Boolean(noteInput.dailyDate),
+          dailyDate: noteInput.dailyDate,
+          properties: noteInput.properties,
+          propertyTypes: noteInput.propertyTypes,
+        });
+      }
       count += 1;
     }
     return { importedNotes: count };

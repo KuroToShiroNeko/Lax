@@ -49,6 +49,7 @@ export class LaxStorageQuotaError extends Error {
 }
 
 type DbListener = (db: LaxDatabase) => void;
+type PersistenceErrorListener = (message: string | null) => void;
 
 function resolveDefaultStorage(): Storage | null {
   try {
@@ -66,6 +67,7 @@ export function createLaxDb(
   adapterOverride?: IVaultStorageAdapter | null,
 ) {
   const listeners = new Set<DbListener>();
+  const persistenceListeners = new Set<PersistenceErrorListener>();
   const adapter: IVaultStorageAdapter | null =
     adapterOverride !== undefined
       ? adapterOverride
@@ -111,26 +113,39 @@ export function createLaxDb(
     listeners.forEach((listener) => listener(db));
   };
 
+  const notifyPersistenceError = (message: string | null) => {
+    persistenceListeners.forEach((listener) => listener(message));
+  };
+
   const enqueuePersist = (snapshot: LaxDatabase) => {
     const useSeparateAttachments = Boolean(
       adapter?.saveAttachment && !snapshot.profile.vaultSecurity?.encryptAtRest,
     );
     return writeQueue.enqueue(async () => {
-      const serialized = await serializeDatabaseForPersistence(
-        snapshot,
-        activeEncryptionKey,
-        useSeparateAttachments,
-      );
-      if (adapter) {
-        await adapter.saveVault(serialized);
-      }
-      const storage = getStorage();
-      if (storage && snapshot.profile.vaultSecurity?.encryptAtRest) {
-        try {
-          storage.setItem(LAX_DB_STORAGE_KEY, serialized);
-        } catch {
-          // Adapter holds full encrypted vault when localStorage exceeds quota
+      try {
+        const serialized = await serializeDatabaseForPersistence(
+          snapshot,
+          activeEncryptionKey,
+          useSeparateAttachments,
+        );
+        if (adapter) {
+          await adapter.saveVault(serialized);
         }
+        const storage = getStorage();
+        if (storage && snapshot.profile.vaultSecurity?.encryptAtRest) {
+          try {
+            storage.setItem(LAX_DB_STORAGE_KEY, serialized);
+          } catch {
+            // Adapter holds full encrypted vault when localStorage exceeds quota
+          }
+        }
+        notifyPersistenceError(null);
+      } catch (err) {
+        notifyPersistenceError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to save vault changes to device storage.',
+        );
       }
     });
   };
@@ -154,13 +169,18 @@ export function createLaxDb(
         : stamped;
       try {
         storage.setItem(LAX_DB_STORAGE_KEY, JSON.stringify(mirror));
+        if (!adapter) {
+          notifyPersistenceError(null);
+        }
       } catch (err) {
         if (
           err instanceof DOMException &&
           (err.name === 'QuotaExceededError' || err.code === 22)
         ) {
           if (!adapter) {
-            throw new LaxStorageQuotaError();
+            const quotaErr = new LaxStorageQuotaError();
+            notifyPersistenceError(quotaErr.message);
+            throw quotaErr;
           }
         } else {
           throw err;
@@ -298,6 +318,15 @@ export function createLaxDb(
     };
   };
 
+  const subscribePersistenceError = (
+    listener: PersistenceErrorListener,
+  ): (() => void) => {
+    persistenceListeners.add(listener);
+    return () => {
+      persistenceListeners.delete(listener);
+    };
+  };
+
   return {
     read,
     write,
@@ -315,6 +344,7 @@ export function createLaxDb(
     ...transfer,
     resetDatabase,
     subscribe,
+    subscribePersistenceError,
   };
 }
 

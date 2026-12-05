@@ -58,14 +58,18 @@ export class AppErrorBoundary extends React.Component<
     }
 
     return (
-      <div className="min-h-screen w-full bg-black text-white flex items-center justify-center p-6">
+      <div
+        role="alert"
+        aria-live="assertive"
+        className="min-h-screen w-full bg-black text-white flex items-center justify-center p-6"
+      >
         <div className="w-full max-w-md rounded-[28px] border border-white/15 bg-zinc-950 p-6 space-y-4 shadow-2xl">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-full bg-red-500/15 border border-red-400/30 flex items-center justify-center shrink-0">
               <AlertTriangle className="w-5 h-5 text-red-400" />
             </div>
             <div>
-              <h1 className="text-base font-semibold">Lax hit a snag</h1>
+              <h1 className="text-base font-semibold text-white">Lax hit a snag</h1>
               <p className="text-xs text-zinc-400">
                 Your notes remain safely saved in local storage.
               </p>
@@ -80,7 +84,7 @@ export class AppErrorBoundary extends React.Component<
             <button
               type="button"
               onClick={this.handleEmergencyBackup}
-              className="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-full bg-white/10 border border-white/15 text-xs font-medium text-white hover:bg-white/15"
+              className="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-full glass-pill text-xs font-medium text-white"
             >
               <Download className="w-3.5 h-3.5" />
               Export Backup
@@ -88,7 +92,7 @@ export class AppErrorBoundary extends React.Component<
             <button
               type="button"
               onClick={this.handleReload}
-              className="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-full bg-white text-black text-xs font-semibold hover:bg-zinc-200"
+              className="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-full nav-pill-orange text-black text-xs font-semibold"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Reload Lax

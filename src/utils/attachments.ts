@@ -1,3 +1,4 @@
+import { inflateSync, unzlibSync } from 'fflate';
 import type { AiProviderConfig, AttachmentRecord } from '../types/lax';
 import { askLaxAi, isAiConfigured } from '../services/aiService';
 
@@ -18,18 +19,103 @@ function readAsDataUrl(file: File): Promise<string> {
   });
 }
 
-function extractPdfAsciiText(buffer: ArrayBuffer): string {
-  try {
-    const raw = new TextDecoder('latin1').decode(new Uint8Array(buffer));
-    // Extract parenthesized literal strings inside PDF content streams (Tj / TJ)
-    const chunks: string[] = [];
-    const regex = /\(([^()\\]{3,120})\)\s*(?:Tj|TJ|')/g;
-    let match: RegExpExecArray | null;
-    while ((match = regex.exec(raw)) !== null && chunks.length < 400) {
-      const cleaned = match[1].replace(/[^\x20-\x7E]/g, ' ').trim();
-      if (cleaned.length >= 2) chunks.push(cleaned);
+function unescapePdfLiteral(raw: string): string {
+  return raw
+    .replace(/\\n/g, '\n')
+    .replace(/\\r/g, ' ')
+    .replace(/\\t/g, ' ')
+    .replace(/\\([()\\])/g, '$1')
+    .replace(/[^\x20-\x7E\n]/g, ' ');
+}
+
+function extractTextOperators(streamText: string, chunks: string[]): void {
+  // Single literal string operators: (text) Tj or (text) '
+  const tjRegex = /\(([^()]*(?:\\.[^()]*)*)\)\s*(?:Tj|')/g;
+  let match: RegExpExecArray | null;
+  while ((match = tjRegex.exec(streamText)) !== null && chunks.length < 600) {
+    const cleaned = unescapePdfLiteral(match[1]).trim();
+    if (cleaned.length >= 2) chunks.push(cleaned);
+  }
+
+  // Kerning text array operators: [(Hello ) -20 (World)] TJ
+  const arrayRegex = /\[([^\]]+)\]\s*TJ/g;
+  while ((match = arrayRegex.exec(streamText)) !== null && chunks.length < 600) {
+    const inner = match[1];
+    const partRegex = /\(([^()]*(?:\\.[^()]*)*)\)/g;
+    let partMatch: RegExpExecArray | null;
+    const parts: string[] = [];
+    while ((partMatch = partRegex.exec(inner)) !== null) {
+      const piece = unescapePdfLiteral(partMatch[1]);
+      if (piece) parts.push(piece);
     }
-    return chunks.join(' ').slice(0, 8000);
+    const joined = parts.join('').trim();
+    if (joined.length >= 2) chunks.push(joined);
+  }
+}
+
+export function extractPdfTextFromBuffer(buffer: ArrayBuffer): string {
+  try {
+    const bytes = new Uint8Array(buffer);
+    const latin = new TextDecoder('latin1').decode(bytes);
+    const chunks: string[] = [];
+
+    // 1. Decompress FlateDecode PDF streams (handles modern compressed PDFs offline via fflate)
+    const streamRegex = /stream\r?\n/g;
+    let streamMatch: RegExpExecArray | null;
+    let scannedStreams = 0;
+    while (
+      (streamMatch = streamRegex.exec(latin)) !== null &&
+      chunks.length < 600 &&
+      scannedStreams < 120
+    ) {
+      scannedStreams += 1;
+      const streamStart = streamMatch.index + streamMatch[0].length;
+      const endIdx = latin.indexOf('endstream', streamStart);
+      if (endIdx === -1) break;
+
+      let streamEnd = endIdx;
+      while (
+        streamEnd > streamStart &&
+        (bytes[streamEnd - 1] === 10 || bytes[streamEnd - 1] === 13)
+      ) {
+        streamEnd -= 1;
+      }
+
+      const headerWindow = latin.slice(
+        Math.max(0, streamMatch.index - 280),
+        streamMatch.index,
+      );
+      const slice = bytes.subarray(streamStart, streamEnd);
+      if (/\/FlateDecode\b/.test(headerWindow)) {
+        try {
+          const decompressed = unzlibSync(slice);
+          extractTextOperators(
+            new TextDecoder('latin1').decode(decompressed),
+            chunks,
+          );
+          continue;
+        } catch {
+          try {
+            const decompressed = inflateSync(slice);
+            extractTextOperators(
+              new TextDecoder('latin1').decode(decompressed),
+              chunks,
+            );
+            continue;
+          } catch {
+            // Fall through to raw scan on malformed compressed streams
+          }
+        }
+      }
+      extractTextOperators(latin.slice(streamStart, streamEnd), chunks);
+    }
+
+    // 2. Fallback scan outside explicit stream markers for simple ASCII PDFs
+    if (chunks.length === 0) {
+      extractTextOperators(latin, chunks);
+    }
+
+    return chunks.join(' ').replace(/\s+/g, ' ').trim().slice(0, 8000);
   } catch {
     return '';
   }
@@ -64,7 +150,7 @@ export async function ingestAttachmentFile(file: File): Promise<{
   } else if (mimeType === 'application/pdf' || /\.pdf$/i.test(file.name)) {
     try {
       const buf = await file.arrayBuffer();
-      const pdfText = extractPdfAsciiText(buf);
+      const pdfText = extractPdfTextFromBuffer(buf);
       extractedText = pdfText ? `${file.name}\n${pdfText}` : file.name;
     } catch {
       extractedText = file.name;

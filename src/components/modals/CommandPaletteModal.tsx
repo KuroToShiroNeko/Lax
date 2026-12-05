@@ -19,6 +19,7 @@ import {
 import type { NoteRecord } from '../../types/lax';
 import { searchNotes } from '../../search/searchEngine';
 import { useLaxDb } from '../../context/LaxDbContext';
+import { useModalAccessibility } from '../../hooks/useModalAccessibility';
 
 export interface PaletteCommand {
   id: string;
@@ -67,6 +68,9 @@ export function CommandPaletteModal({
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useModalAccessibility(open, dialogRef);
 
   useEffect(() => {
     if (!open) return;
@@ -206,6 +210,7 @@ export function CommandPaletteModal({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="Command Palette"

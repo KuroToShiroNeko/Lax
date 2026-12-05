@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import type { FolderRecord } from '../../types/lax';
+import { useModalAccessibility } from '../../hooks/useModalAccessibility';
 
 interface FolderModalProps {
   open: boolean;
@@ -17,6 +18,9 @@ export function FolderModal({
 }: FolderModalProps) {
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useModalAccessibility(open, dialogRef);
 
   useEffect(() => {
     if (!open) return;
@@ -38,13 +42,16 @@ export function FolderModal({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label={folder ? 'Rename Folder' : 'New Folder'}
+      onClick={onClose}
       className="absolute inset-0 z-50 bg-black/80 backdrop-blur-xl flex items-end sm:items-center justify-center p-5"
     >
       <form
         onSubmit={handleSubmit}
+        onClick={(e) => e.stopPropagation()}
         className="w-full glass-folder rounded-[32px] p-6 bg-zinc-950/90"
       >
         <div className="flex items-center justify-between mb-4">

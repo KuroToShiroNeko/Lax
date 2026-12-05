@@ -1,4 +1,6 @@
+import { useRef } from 'react';
 import { Keyboard, X } from 'lucide-react';
+import { useModalAccessibility } from '../../hooks/useModalAccessibility';
 
 interface ShortcutsModalProps {
   open: boolean;
@@ -19,10 +21,14 @@ const SHORTCUTS = [
 ];
 
 export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useModalAccessibility(open, dialogRef);
+
   if (!open) return null;
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="Keyboard Shortcuts"

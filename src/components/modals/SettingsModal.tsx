@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useLaxDb } from '../../context/LaxDbContext';
+import { useModalAccessibility } from '../../hooks/useModalAccessibility';
 import {
   AI_PROVIDER_PRESETS,
   fetchAvailableModels,
@@ -72,6 +73,9 @@ export function SettingsModal({
   const [status, setStatus] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const wasOpenRef = useRef(false);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useModalAccessibility(open, dialogRef);
 
   useEffect(() => {
     if (!open) {
@@ -205,6 +209,7 @@ export function SettingsModal({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="Settings"

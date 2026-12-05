@@ -5,13 +5,14 @@ import {
   type EncryptedEnvelope,
 } from './crypto';
 import type { AttachmentRecord, LaxDatabase } from '../types/lax';
-import type { IVaultStorageAdapter } from './adapter';
+import type { IVaultStorageAdapter, VaultMetaRecord } from './adapter';
 
 const IDB_NAME = 'lax-notes-idb';
 const IDB_VERSION = 2;
 const STORE_KV = 'kv';
 const STORE_ATTACHMENTS = 'attachments';
 const KEY_MAIN_DB = 'main_db';
+const KEY_VAULT_META = 'vault_meta';
 
 function openIdb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') {
@@ -65,7 +66,7 @@ export class IndexedDbStorageAdapter implements IVaultStorageAdapter {
   async saveVault(payload: string | EncryptedEnvelope): Promise<void> {
     const idb = await openIdb();
     if (!idb) return;
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       try {
         const tx = idb.transaction(STORE_KV, 'readwrite');
         tx.objectStore(STORE_KV).put(payload, KEY_MAIN_DB);
@@ -75,11 +76,71 @@ export class IndexedDbStorageAdapter implements IVaultStorageAdapter {
         };
         tx.onerror = () => {
           idb.close();
-          resolve();
+          reject(tx.error ?? new Error('Failed to persist vault to IndexedDB.'));
+        };
+        tx.onabort = () => {
+          idb.close();
+          reject(tx.error ?? new Error('IndexedDB vault write aborted.'));
+        };
+      } catch (err) {
+        idb.close();
+        reject(
+          err instanceof Error
+            ? err
+            : new Error('Failed to persist vault to IndexedDB.'),
+        );
+      }
+    });
+  }
+
+  async loadVaultMeta(): Promise<VaultMetaRecord | null> {
+    const idb = await openIdb();
+    if (!idb) return null;
+    return new Promise((resolve) => {
+      try {
+        const tx = idb.transaction(STORE_KV, 'readonly');
+        const req = tx.objectStore(STORE_KV).get(KEY_VAULT_META);
+        req.onsuccess = () => {
+          idb.close();
+          resolve((req.result as VaultMetaRecord | undefined) ?? null);
+        };
+        req.onerror = () => {
+          idb.close();
+          resolve(null);
         };
       } catch {
         idb.close();
-        resolve();
+        resolve(null);
+      }
+    });
+  }
+
+  async saveVaultMeta(meta: VaultMetaRecord | null): Promise<void> {
+    const idb = await openIdb();
+    if (!idb) return;
+    return new Promise((resolve, reject) => {
+      try {
+        const tx = idb.transaction(STORE_KV, 'readwrite');
+        if (meta) {
+          tx.objectStore(STORE_KV).put(meta, KEY_VAULT_META);
+        } else {
+          tx.objectStore(STORE_KV).delete(KEY_VAULT_META);
+        }
+        tx.oncomplete = () => {
+          idb.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          idb.close();
+          reject(tx.error ?? new Error('Failed to persist vault metadata.'));
+        };
+      } catch (err) {
+        idb.close();
+        reject(
+          err instanceof Error
+            ? err
+            : new Error('Failed to persist vault metadata.'),
+        );
       }
     });
   }
@@ -109,7 +170,7 @@ export class IndexedDbStorageAdapter implements IVaultStorageAdapter {
   async saveAttachment(attachment: AttachmentRecord): Promise<void> {
     const idb = await openIdb();
     if (!idb) return;
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       try {
         const tx = idb.transaction(STORE_ATTACHMENTS, 'readwrite');
         tx.objectStore(STORE_ATTACHMENTS).put(attachment);
@@ -119,11 +180,15 @@ export class IndexedDbStorageAdapter implements IVaultStorageAdapter {
         };
         tx.onerror = () => {
           idb.close();
-          resolve();
+          reject(tx.error ?? new Error('Failed to persist attachment to IndexedDB.'));
         };
-      } catch {
+      } catch (err) {
         idb.close();
-        resolve();
+        reject(
+          err instanceof Error
+            ? err
+            : new Error('Failed to persist attachment to IndexedDB.'),
+        );
       }
     });
   }

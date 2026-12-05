@@ -21,6 +21,7 @@ export interface CreateFolderInput {
 }
 
 export interface CreateNoteInput {
+  id?: string;
   title: string;
   content: string;
   category?: string;
@@ -247,7 +248,7 @@ export function createNotesRepo(rt: RepoRuntime) {
       let created: NoteRecord | null = null;
       rt.mutate((db, nowIso) => {
         created = {
-          id: generateUlid(),
+          id: input.id ?? generateUlid(),
           title: title || 'Untitled Note',
           content,
           category: input.category?.trim() ?? '',

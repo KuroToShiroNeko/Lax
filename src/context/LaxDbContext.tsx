@@ -49,6 +49,8 @@ interface LaxDbContextValue {
   tagTree: TagTreeNode[];
   allTasks: ParsedTaskItem[];
   vaultLocked: boolean;
+  persistenceError: string | null;
+  clearPersistenceError: () => void;
   unreadNotificationsCount: number;
   updateProfile: (patch: Partial<UserProfile>) => UserProfile;
   createFolder: (input: CreateFolderInput) => FolderRecord;
@@ -105,6 +107,7 @@ export function LaxDbProvider({ children }: { children: React.ReactNode }) {
   );
   const indexRef = useRef<VaultSearchIndex>(new VaultSearchIndex());
   const [widgetSyncReady, setWidgetSyncReady] = useState(false);
+  const [persistenceError, setPersistenceError] = useState<string | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -140,6 +143,11 @@ export function LaxDbProvider({ children }: { children: React.ReactNode }) {
     const unsubscribe = laxDb.subscribe((nextDb) => {
       setDb(nextDb);
     });
+    const unsubscribePersistenceError = laxDb.subscribePersistenceError(
+      (message) => {
+        setPersistenceError(message);
+      },
+    );
     const unsubscribeWidget = subscribeWidgetEvents({
       onTaskToggled: () => {
         void reconcileWidgetToggles();
@@ -164,6 +172,7 @@ export function LaxDbProvider({ children }: { children: React.ReactNode }) {
     return () => {
       mounted = false;
       unsubscribe();
+      unsubscribePersistenceError();
       unsubscribeWidget();
       window.removeEventListener('storage', onStorage);
       window.removeEventListener('beforeunload', onBeforeUnload);
@@ -196,6 +205,8 @@ export function LaxDbProvider({ children }: { children: React.ReactNode }) {
       tagTree: indexRef.current.getTagTree(),
       allTasks: indexRef.current.getAllTasks(),
       vaultLocked,
+      persistenceError,
+      clearPersistenceError: () => setPersistenceError(null),
       unreadNotificationsCount: db.notifications.filter((n) => !n.read).length,
       updateProfile: (patch) => laxDb.profileRepo.update(patch),
       createFolder: (input) => laxDb.foldersRepo.create(input),
@@ -268,7 +279,7 @@ export function LaxDbProvider({ children }: { children: React.ReactNode }) {
         setVaultLocked(false);
       },
     };
-  }, [db, vaultLocked]);
+  }, [db, vaultLocked, persistenceError]);
 
   useEffect(() => {
     if (!widgetSyncReady) return;

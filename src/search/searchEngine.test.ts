@@ -154,4 +154,34 @@ describe('searchEngine', () => {
     });
     expect(updatedHits[0]?.note.id).toBe('id-10');
   });
+
+  it('executes indexed queries sub-100ms across a 10,000-note synthetic vault', () => {
+    const index = new VaultSearchIndex();
+    const tenThousandNotes: NoteRecord[] = Array.from(
+      { length: 10000 },
+      (_, i) =>
+        makeNote(i, {
+          title: i === 9421 ? 'Cryptographic Audit Playbook' : `Archive ${i}`,
+          content:
+            i === 9421
+              ? 'Zero-knowledge proofs and post-quantum lattice keys #security/crypto\n- [ ] Rotate master key'
+              : `Routine chronological scratchpad note #archive/log entry ${i}`,
+          updatedAt: `2026-12-05T00:${String(i % 60).padStart(2, '0')}:00.000Z`,
+        }),
+    );
+
+    index.sync(tenThousandNotes, []);
+
+    const t0 = performance.now();
+    const hits = searchNotes({
+      notes: tenThousandNotes,
+      folders: [],
+      rawQuery: 'tag:#security/crypto is:task lattice keys',
+      index,
+    });
+    const elapsedMs = performance.now() - t0;
+
+    expect(hits.map((h) => h.note.id)).toEqual(['id-9421']);
+    expect(elapsedMs).toBeLessThan(100);
+  });
 });

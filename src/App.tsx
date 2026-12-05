@@ -47,6 +47,8 @@ function LaxWorkspace() {
     activeFolders,
     activeNotes,
     vaultLocked,
+    persistenceError,
+    clearPersistenceError,
     unlockVault,
     updateProfile,
     createFolder,
@@ -380,6 +382,21 @@ function LaxWorkspace() {
         <FloatingTabBar activeTab={activeTab} onSelectTab={handleSelectTab} />
       }
     >
+      {persistenceError && (
+        <div
+          role="alert"
+          className="shrink-0 mx-4 mt-2 px-4 py-2.5 rounded-2xl bg-red-500/15 border border-red-400/35 text-xs text-red-200 flex items-center justify-between gap-2 z-40"
+        >
+          <span>{persistenceError}</span>
+          <button
+            type="button"
+            onClick={clearPersistenceError}
+            className="shrink-0 px-2.5 py-1 rounded-full bg-white/10 text-[11px] font-medium text-white hover:bg-white/20"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       <div className={workspaceSettling ? 'lax-workspace-enter flex-1 flex flex-col overflow-hidden' : 'flex-1 flex flex-col overflow-hidden'}>
         {renderScreen()}
       </div>

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Calendar, CheckSquare, FilePlus, Mic, X, Zap } from 'lucide-react';
 import { useLaxDb } from '../../context/LaxDbContext';
 import { isVoiceCaptureSupported, startVoiceCapture } from '../../utils/voice';
+import { useModalAccessibility } from '../../hooks/useModalAccessibility';
 
 interface QuickCaptureModalProps {
   open: boolean;
@@ -26,6 +27,9 @@ export function QuickCaptureModal({
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const stopVoiceRef = useRef<(() => void) | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useModalAccessibility(open, dialogRef);
 
   useEffect(() => {
     if (!open) {
@@ -111,13 +115,16 @@ export function QuickCaptureModal({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="Quick Capture"
+      onClick={onClose}
       className="absolute inset-0 z-50 bg-black/80 backdrop-blur-xl flex items-start justify-center p-5 pt-14"
     >
       <form
         onSubmit={handleSubmit}
+        onClick={(e) => e.stopPropagation()}
         className="w-full glass-folder rounded-[28px] p-5 bg-zinc-950/95 border border-white/15 shadow-2xl space-y-4"
       >
         {voiceError && (
