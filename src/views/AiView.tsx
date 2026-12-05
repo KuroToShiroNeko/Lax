@@ -133,15 +133,11 @@ export function AiView({
         actionsLog,
       });
 
-      const actionSummary =
-        actionsLog.length > 0
-          ? `\n\n_Actions executed: ${actionsLog.map((a) => a.summary).join(' · ')}_`
-          : '';
-
       appendChatMessage({ role: 'user', content: trimmed });
       appendChatMessage({
         role: 'assistant',
-        content: `${reply}${actionSummary}`,
+        content: reply,
+        actionsLog: actionsLog.length > 0 ? actionsLog : undefined,
       });
       setLastToolLogs(actionsLog);
       setPrompt('');
@@ -419,6 +415,11 @@ export function AiView({
                     onOpenWikilink={(target) => onOpenCitedNote?.(target)}
                   />
                 </div>
+                {msg.actionsLog && msg.actionsLog.length > 0 && (
+                  <p className="mt-2 pt-2 border-t border-white/10 text-[10px] text-zinc-400 italic">
+                    Actions executed: {msg.actionsLog.map((a) => a.summary).join(' · ')}
+                  </p>
+                )}
                 {msg.role === 'assistant' && (
                   <button
                     type="button"

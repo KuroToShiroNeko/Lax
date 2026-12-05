@@ -18,6 +18,7 @@ export interface CreateChatMessageInput {
   content: string;
   relatedNoteId?: string | null;
   citedNoteIds?: string[];
+  actionsLog?: Array<{ tool: string; summary: string }>;
 }
 
 export interface CreateAttachmentInput {
@@ -151,6 +152,9 @@ export function createChatRepo(rt: RepoRuntime) {
           content: input.content,
           relatedNoteId: input.relatedNoteId ?? null,
           citedNoteIds: input.citedNoteIds ?? [],
+          ...(input.actionsLog && input.actionsLog.length > 0
+            ? { actionsLog: input.actionsLog }
+            : {}),
           createdAt: nowIso,
         };
         return {

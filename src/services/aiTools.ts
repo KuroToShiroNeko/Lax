@@ -2,6 +2,7 @@ import { searchNotes } from '../search/searchEngine';
 import type { VaultSearchIndex } from '../search/vaultIndex';
 import type { FolderRecord, NoteRecord } from '../types/lax';
 import { getLocalIsoDate } from '../utils/time';
+import { generateUlid } from '../utils/ulid';
 
 export interface LaxToolDefinition {
   name: string;
@@ -299,7 +300,7 @@ export function executeAgentToolCall(
 
     if (!isAppend && ctx.requireDestructiveConfirm && ctx.onPendingProposal) {
       const proposal: AgentPendingProposal = {
-        id: `${target.id}-${Date.now()}`,
+        id: generateUlid(),
         tool: 'update_note',
         summary: `Replace content of [[${target.title}]]`,
         noteId: target.id,
@@ -355,7 +356,7 @@ export function executeAgentToolCall(
     }
     if (ctx.requireDestructiveConfirm && ctx.onPendingProposal) {
       ctx.onPendingProposal({
-        id: `${target.id}-${Date.now()}`,
+        id: generateUlid(),
         tool: 'delete_note',
         summary: `Delete [[${target.title}]]`,
         noteId: target.id,

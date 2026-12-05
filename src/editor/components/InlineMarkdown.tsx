@@ -34,7 +34,7 @@ export function InlineMarkdown({
 }: InlineMarkdownProps) {
   const tokens: React.ReactNode[] = [];
   const regex =
-    /(!\[\[att:([^|\]]+)\|([^\]]+)\]\]|\[\[([^[\]|]+?)(?:\|([^[\]]+?))?\]\]|\[([^[\]\n]+?)\]\(([^)\s]+)\)|\$([^$\n]+?)\$|\*\*([^*]+?)\*\*|\*([^*]+?)\*|`([^`]+?)`|~~([^~]+?)~~|(?:^|\s)(#[a-zA-Z][a-zA-Z0-9_/-]*))/g;
+    /(\\\$|!\[\[att:([^|\]]+)\|([^\]]+)\]\]|\[\[([^[\]|]+?)(?:\|([^[\]]+?))?\]\]|\[([^[\]\n]+?)\]\(([^)\s]+)\)|(?<!\\)\$(?!\s)((?:\\\$|[^$\n])+?(?<!\s))(?<!\\)\$(?!\d)|\*\*([^*]+?)\*\*|\*([^*]+?)\*|`([^`]+?)`|~~([^~]+?)~~|(?:^|\s)(#[a-zA-Z][a-zA-Z0-9_/-]*))/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   let key = 0;
@@ -165,6 +165,8 @@ export function InlineMarkdown({
           </button>
         </React.Fragment>,
       );
+    } else if (match[0] === '\\$') {
+      tokens.push('$');
     }
     lastIndex = regex.lastIndex;
   }

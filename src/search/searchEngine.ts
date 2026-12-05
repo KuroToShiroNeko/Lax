@@ -26,6 +26,26 @@ export interface SearchHit {
 
 const sharedFallbackIndex = new VaultSearchIndex();
 
+function tokenizeSearchQuery(rawQuery: string): string[] {
+  const tokens: string[] = [];
+  const regex = /(?:[^\s"']+|"[^"]*"|'[^']*')+/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(rawQuery.trim())) !== null) {
+    if (match[0]) tokens.push(match[0]);
+  }
+  return tokens;
+}
+
+function stripOuterQuotes(value: string): string {
+  if (
+    (value.startsWith('"') && value.endsWith('"') && value.length >= 2) ||
+    (value.startsWith("'") && value.endsWith("'") && value.length >= 2)
+  ) {
+    return value.slice(1, -1);
+  }
+  return value;
+}
+
 export function parseSearchQuery(rawQuery: string): ParsedSearchQuery {
   const result: ParsedSearchQuery = {
     tags: [],
@@ -39,14 +59,14 @@ export function parseSearchQuery(rawQuery: string): ParsedSearchQuery {
     textTerms: [],
   };
 
-  const parts = rawQuery.trim().split(/\s+/).filter(Boolean);
+  const parts = tokenizeSearchQuery(rawQuery);
   for (const part of parts) {
     const lower = part.toLowerCase();
     if (lower.startsWith('tag:')) {
-      const val = lower.slice(4).replace(/^#/, '');
+      const val = stripOuterQuotes(lower.slice(4)).replace(/^#/, '').trim();
       if (val) result.tags.push(val);
     } else if (lower.startsWith('in:')) {
-      const val = lower.slice(3);
+      const val = stripOuterQuotes(lower.slice(3)).trim();
       if (val) result.folder = val;
     } else if (lower === 'is:task') {
       result.isTask = true;
@@ -63,7 +83,8 @@ export function parseSearchQuery(rawQuery: string): ParsedSearchQuery {
       const num = Number(m[1]);
       result.updatedWithinDays = m[2] === 'h' ? num / 24 : num;
     } else {
-      result.textTerms.push(lower);
+      const cleanTerm = stripOuterQuotes(lower).trim();
+      if (cleanTerm) result.textTerms.push(cleanTerm);
     }
   }
 

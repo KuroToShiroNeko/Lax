@@ -46,10 +46,24 @@ export function createTransferHandlers(
       throw new Error('Backup JSON does not match Lax database schema.');
     }
     const incoming = migrateDatabase(parsed);
-    if (merge) {
-      return rt.write(mergeDatabases(rt.read(), incoming));
+    const written = merge
+      ? rt.write(mergeDatabases(rt.read(), incoming))
+      : rt.write(incoming);
+    if (
+      rt.adapter?.saveAttachment &&
+      !written.profile.vaultSecurity?.encryptAtRest
+    ) {
+      const attsToSync = [...(written.attachments ?? [])];
+      void rt.writeQueue.enqueue(async () => {
+        if (!merge && rt.adapter?.clearAttachments) {
+          await rt.adapter.clearAttachments();
+        }
+        for (const att of attsToSync) {
+          await rt.adapter!.saveAttachment!(att);
+        }
+      });
     }
-    return rt.write(incoming);
+    return written;
   };
 
   const exportZipBytes = (): Uint8Array => exportWorkspaceToZip(rt.read());

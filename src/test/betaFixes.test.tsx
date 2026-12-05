@@ -38,8 +38,10 @@ import { NoteEditorModal } from '../components/modals/NoteEditorModal';
 import { QuickCaptureModal } from '../components/modals/QuickCaptureModal';
 import { AppErrorBoundary } from '../components/common/AppErrorBoundary';
 import { LaxDbProvider } from '../context/LaxDbContext';
+import { parseSearchQuery, searchNotes } from '../search/searchEngine';
+import { InlineMarkdown } from '../editor/components/InlineMarkdown';
 
-describe('Beta Test Report Verification Suite (v1.2.1)', () => {
+describe('Beta Test Report Verification Suite (v1.2.2)', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     window.localStorage.removeItem(LAX_DB_STORAGE_KEY);
@@ -682,5 +684,152 @@ describe('Beta Test Report Verification Suite (v1.2.1)', () => {
 
     const blocks = parseMarkdownBlocks(note.content);
     expect(blocks[0].type).toBe('checklist');
+  });
+
+  it('persists attachments into adapter on importJson restore and preserves them across PIN-only lock/unlock', async () => {
+    const attStore = new Map<string, AttachmentRecord>();
+    let storedVault: string | null = null;
+    const mockAdapter: IVaultStorageAdapter = {
+      name: 'memory-idb',
+      loadVault: async () => storedVault,
+      saveVault: async (p) => {
+        storedVault = typeof p === 'string' ? p : JSON.stringify(p);
+      },
+      loadAttachments: async () => Array.from(attStore.values()),
+      saveAttachment: async (att) => {
+        attStore.set(att.id, att);
+      },
+      deleteAttachment: async (id) => {
+        attStore.delete(id);
+      },
+      clearAttachments: async () => {
+        attStore.clear();
+      },
+      clearAll: async () => {
+        attStore.clear();
+        storedVault = null;
+      },
+    };
+
+    const dbApi = createLaxDb(window.localStorage, mockAdapter);
+    const staleAtt = dbApi.attachmentsRepo.add({
+      name: 'stale.txt',
+      mimeType: 'text/plain',
+      size: 5,
+      dataBase64: 'aGVsbG8=',
+    });
+    await dbApi.flushPersistence();
+    expect(attStore.has(staleAtt.id)).toBe(true);
+
+    const backupDb = createEmptyDatabase();
+    const importedAtt: AttachmentRecord = {
+      id: 'att-imported-1',
+      name: 'diagram.png',
+      mimeType: 'image/png',
+      size: 120,
+      dataBase64: 'data:image/png;base64,AA==',
+      extractedText: 'arch diagram',
+      createdAt: '2026-12-06T00:00:00.000Z',
+      updatedAt: '2026-12-06T00:00:00.000Z',
+    };
+    backupDb.attachments = [importedAtt];
+    dbApi.importJson(JSON.stringify(backupDb), false);
+    await dbApi.flushPersistence();
+
+    // Restart simulation: hydrateFromIndexedDb should find ONLY importedAtt
+    const restarted = createLaxDb(window.localStorage, mockAdapter);
+    const hydrated = await restarted.hydrateFromIndexedDb();
+    expect(hydrated.db.attachments?.map((a) => a.id)).toEqual(['att-imported-1']);
+
+    // PIN-only Vault Lock (encryptAtRest: false) must preserve attachments after lock() + unlock()
+    await restarted.vaultSecurity.enable('pin-1234', false);
+    await restarted.flushPersistence();
+    restarted.vaultSecurity.lock();
+    const unlocked = await restarted.vaultSecurity.unlock('pin-1234');
+    expect(unlocked).toBe(true);
+    expect(restarted.attachmentsRepo.list().map((a) => a.id)).toEqual([
+      'att-imported-1',
+    ]);
+  });
+
+  it('supports quoted multi-word in:folder search, unique ULID proposal IDs, clean chat actionsLog, and safe currency $...$ rendering', () => {
+    const parsed = parseSearchQuery('in:"Work Notes" roadmap');
+    expect(parsed.folder).toBe('work notes');
+    expect(parsed.textTerms).toEqual(['roadmap']);
+
+    const hits = searchNotes({
+      notes: [
+        {
+          id: 'nw-1',
+          title: 'Q1 Spec',
+          content: 'Product roadmap details',
+          category: '',
+          folderId: 'f-work',
+          pinned: false,
+          createdAt: '2026-12-06',
+          updatedAt: '2026-12-06',
+        },
+      ],
+      folders: [
+        {
+          id: 'f-work',
+          name: 'Work Notes',
+          createdAt: '2026-12-06',
+          updatedAt: '2026-12-06',
+        },
+      ],
+      rawQuery: 'in:"Work Notes" roadmap',
+    });
+    expect(hits).toHaveLength(1);
+
+    // Distinct proposal IDs in the same millisecond
+    const dbApi = createLaxDb(window.localStorage, null);
+    const note = dbApi.notesRepo.create({ title: 'Target', content: 'Body' });
+    const ids: string[] = [];
+    executeAgentToolCall(
+      'delete_note',
+      { titleOrId: note.id },
+      {
+        notes: dbApi.notesRepo.list(),
+        requireDestructiveConfirm: true,
+        onPendingProposal: (p) => ids.push(p.id),
+        deleteNote: (id) => dbApi.notesRepo.delete(id),
+      },
+      [],
+    );
+    executeAgentToolCall(
+      'delete_note',
+      { titleOrId: note.id },
+      {
+        notes: dbApi.notesRepo.list(),
+        requireDestructiveConfirm: true,
+        onPendingProposal: (p) => ids.push(p.id),
+        deleteNote: (id) => dbApi.notesRepo.delete(id),
+      },
+      [],
+    );
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).not.toBe(ids[1]);
+
+    // Separate actionsLog from ChatMessageRecord.content
+    const msg = dbApi.chatRepo.append({
+      role: 'assistant',
+      content: 'Clean assistant answer.',
+      actionsLog: [{ tool: 'create_task', summary: 'Added task "Ship" to Daily' }],
+    });
+    expect(msg.content).toBe('Clean assistant answer.');
+    expect(msg.content).not.toContain('Actions executed');
+    expect(msg.actionsLog).toHaveLength(1);
+
+    // Inline currency vs math
+    const { container } = render(
+      <InlineMarkdown
+        text={'Budget $10 to $20, $10-$20, and \\$5 plus $x + y$'}
+        attachments={[]}
+        onOpenWikilink={() => {}}
+      />,
+    );
+    expect(container.querySelectorAll('.katex')).toHaveLength(1);
+    expect(container.textContent).toContain('Budget $10 to $20, $10-$20, and $5 plus');
   });
 });

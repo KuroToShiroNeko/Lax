@@ -120,6 +120,7 @@ export interface ChatMessageRecord {
   createdAt: string;
   relatedNoteId?: string | null;
   citedNoteIds?: string[];
+  actionsLog?: Array<{ tool: string; summary: string }>;
 }
 
 export interface NotificationRecord {

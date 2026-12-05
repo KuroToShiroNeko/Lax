@@ -142,7 +142,24 @@ export function createVaultSecurityController(deps: VaultSecurityDeps) {
         const key = currentSec.encryptAtRest
           ? await deriveKeyFromPassphrase(effectivePass, currentSec.salt)
           : null;
-        deps.setMemoryState({ cachedDb: current, key, locked: false });
+        let restoredDb = current;
+        if (typeof adapterPayload === 'string') {
+          try {
+            const parsedAdapter: unknown = JSON.parse(adapterPayload);
+            if (isValidLaxDatabase(parsedAdapter)) {
+              restoredDb = migrateDatabase(parsedAdapter);
+            }
+          } catch {
+            // Fall back to in-memory/localStorage snapshot
+          }
+        }
+        if (!currentSec.encryptAtRest && deps.adapter?.loadAttachments) {
+          const idbAtts = await deps.adapter.loadAttachments();
+          if (idbAtts.length > 0) {
+            restoredDb = { ...restoredDb, attachments: idbAtts };
+          }
+        }
+        deps.setMemoryState({ cachedDb: restoredDb, key, locked: false });
         if (!currentSec.verifierHash.startsWith('v2:')) {
           const upgraded = await hashPassphraseVerifier(
             effectivePass,

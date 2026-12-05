@@ -115,6 +115,7 @@ html[data-theme='light'] .text-emerald-100 {
 }
 
 html[data-theme='light'] .text-amber-100,
+html[data-theme='light'] .text-amber-200,
 html[data-theme='light'] .text-amber-300 {
   color: #b45309 !important;
 }
