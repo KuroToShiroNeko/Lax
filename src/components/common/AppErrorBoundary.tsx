@@ -10,11 +10,27 @@ interface AppErrorBoundaryProps {
 interface AppErrorBoundaryState {
   hasError: boolean;
   message: string;
+  backupNotice: string | null;
+}
+
+function isEncryptedEnvelopeJson(raw: string | null | undefined): boolean {
+  if (!raw) return false;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown> | null;
+    return Boolean(
+      parsed &&
+        typeof parsed === 'object' &&
+        parsed.v === 1 &&
+        parsed.alg === 'AES-256-GCM',
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**
  * Top-level React error boundary preventing white/black screens of death and
- * allowing users to export raw localStorage state even after a render failure.
+ * allowing users to export raw storage state even after a render failure.
  */
 export class AppErrorBoundary extends React.Component<
   AppErrorBoundaryProps,
@@ -23,12 +39,24 @@ export class AppErrorBoundary extends React.Component<
   state: AppErrorBoundaryState = {
     hasError: false,
     message: '',
+    backupNotice: null,
   };
 
-  static getDerivedStateFromError(error: Error): AppErrorBoundaryState {
+  static getDerivedStateFromError(error: Error): Partial<AppErrorBoundaryState> {
+    let backupNotice: string | null = null;
+    try {
+      const localRaw = window.localStorage.getItem(LAX_DB_STORAGE_KEY);
+      if (isEncryptedEnvelopeJson(localRaw)) {
+        backupNotice =
+          'Vault Lock AES-256-GCM encryption is active: emergency backup exports an encrypted envelope (not directly accepted by standard JSON import until decrypted with your passphrase).';
+      }
+    } catch {
+      // Ignore storage inspection failures
+    }
     return {
       hasError: true,
       message: error?.message || 'An unexpected rendering error occurred.',
+      backupNotice,
     };
   }
 
@@ -103,9 +131,18 @@ export class AppErrorBoundary extends React.Component<
         if (idbJson) exported = idbJson;
       }
 
+      const encrypted = isEncryptedEnvelopeJson(exported);
+      this.setState({
+        backupNotice: encrypted
+          ? 'Exported AES-256-GCM encrypted Vault Lock envelope. Because data is encrypted at rest, import requires unlocking with your Vault passphrase rather than plain JSON import.'
+          : 'Exported plaintext JSON emergency backup.',
+      });
+
       downloadBlob(
         new Blob([exported ?? '{}'], { type: 'application/json' }),
-        `lax-emergency-backup-${Date.now()}.json`,
+        encrypted
+          ? `lax-encrypted-emergency-backup-${Date.now()}.json`
+          : `lax-emergency-backup-${Date.now()}.json`,
       );
     } catch {
       // Ignore storage access errors in restricted webviews
@@ -139,6 +176,12 @@ export class AppErrorBoundary extends React.Component<
           <p className="text-xs text-zinc-300 bg-white/5 border border-white/10 rounded-2xl px-3.5 py-2.5 break-words">
             {this.state.message}
           </p>
+
+          {this.state.backupNotice && (
+            <p className="text-xs text-amber-200 bg-amber-500/15 border border-amber-400/30 rounded-2xl px-3.5 py-2.5 break-words">
+              {this.state.backupNotice}
+            </p>
+          )}
 
           <div className="flex items-center gap-2.5 pt-1">
             <button

@@ -68,6 +68,7 @@ export function subscribeHardwareBackPressed(handler: () => void): () => void {
 
 export function startNativeVoiceDictation(callbacks: {
   onTranscript: (text: string) => void;
+  onPartial?: (text: string) => void;
   onError?: (message: string) => void;
   onEnd?: () => void;
 }): () => void {
@@ -83,6 +84,11 @@ export function startNativeVoiceDictation(callbacks: {
   };
 
   void Promise.all([
+    LaxNative.addListener('voicePartial', (evt) => {
+      if (!stopped && evt?.text?.trim()) {
+        callbacks.onPartial?.(evt.text.trim());
+      }
+    }),
     LaxNative.addListener('voiceResult', (evt) => {
       if (!stopped && evt?.text?.trim()) {
         callbacks.onTranscript(evt.text.trim());
@@ -90,7 +96,9 @@ export function startNativeVoiceDictation(callbacks: {
     }),
     LaxNative.addListener('voiceError', (evt) => {
       if (!stopped) {
-        callbacks.onError?.(evt?.message || 'Voice dictation failed.');
+        const message = evt?.message || 'Voice dictation failed.';
+        cleanup();
+        callbacks.onError?.(message);
       }
     }),
     LaxNative.addListener('voiceEnd', () => {

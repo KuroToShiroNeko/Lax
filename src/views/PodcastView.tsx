@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Mic, Pause, Play, Sparkles, Trash2 } from 'lucide-react';
 import { useLaxDb } from '../context/LaxDbContext';
 import { WindowedList } from '../components/common/WindowedList';
-import { askLaxAi, isAiConfigured } from '../services/aiService';
+import { askLaxAi, isAiConfigured, selectBoundedNotesContext } from '../services/aiService';
 import {
   compilePodcastScriptFromNotes,
   splitSpeechChunks,
@@ -17,12 +17,14 @@ interface PodcastViewProps {
 const MAX_SOURCE_CHIPS = 30;
 
 export function PodcastView({ onBack, onCreateNote }: PodcastViewProps) {
-  const { db, activeNotes, createPodcast, deletePodcast } = useLaxDb();
+  const { db, activeNotes, attachments, createPodcast, deletePodcast } =
+    useLaxDb();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [filterQuery, setFilterQuery] = useState('');
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const cancelledRef = useRef(false);
 
   const speechSupported =
@@ -59,6 +61,7 @@ export function PodcastView({ onBack, onCreateNote }: PodcastViewProps) {
       return;
     }
     setError(null);
+    setNotice(null);
     if (!useAi) {
       const { title, script } = compilePodcastScriptFromNotes(chosen);
       createPodcast({
@@ -70,13 +73,21 @@ export function PodcastView({ onBack, onCreateNote }: PodcastViewProps) {
       return;
     }
 
+    const aiPrompt =
+      'Turn these notes into a natural, spoken-word audio briefing script in clean plain text (no Markdown symbols, headings, or URLs). Keep transitions crisp and conversational.';
+    const bounded = selectBoundedNotesContext({
+      prompt: aiPrompt,
+      notes: chosen,
+      attachments,
+    });
+
     setAiBusy(true);
     try {
       const base = compilePodcastScriptFromNotes(chosen);
       const script = await askLaxAi({
-        prompt:
-          'Turn these notes into a natural, spoken-word audio briefing script in clean plain text (no Markdown symbols, headings, or URLs). Keep transitions crisp and conversational.',
+        prompt: aiPrompt,
         notes: chosen,
+        attachments,
         config: db.profile.aiProvider,
       });
       createPodcast({
@@ -84,6 +95,11 @@ export function PodcastView({ onBack, onCreateNote }: PodcastViewProps) {
         sourceNoteIds: chosen.map((n) => n.id),
         script,
       });
+      if (bounded.truncated) {
+        setNotice(
+          `AI briefing summarized ${bounded.selectedNotes.length} of ${chosen.length} selected note(s) within the 24,000-character AI context budget.`,
+        );
+      }
       setSelectedIds([]);
     } catch (err) {
       setError(
@@ -184,6 +200,15 @@ export function PodcastView({ onBack, onCreateNote }: PodcastViewProps) {
         </div>
       )}
 
+      {notice && (
+        <div
+          role="status"
+          className="mb-3 px-4 py-2.5 rounded-2xl bg-amber-500/15 border border-amber-400/30 text-xs text-amber-100"
+        >
+          {notice}
+        </div>
+      )}
+
       <div className="flex-1 overflow-y-auto hide-scrollbar pb-32 space-y-6">
         <section className="glass-folder rounded-[28px] p-5 space-y-4">
           <div className="flex items-center justify-between">
@@ -239,6 +264,11 @@ export function PodcastView({ onBack, onCreateNote }: PodcastViewProps) {
                   );
                 })}
               </div>
+              {selectedIds.length > 12 && (
+                <p className="text-[11px] text-amber-300">
+                  AI briefing includes up to 12 notes (24,000 characters max); local compilation includes all {selectedIds.length} selected notes.
+                </p>
+              )}
               <div className="flex gap-2">
                 <button
                   type="button"

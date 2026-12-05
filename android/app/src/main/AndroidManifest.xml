@@ -93,6 +93,13 @@
         </provider>
     </application>
 
+    <!-- Package visibility for Android 11+ system SpeechRecognizer providers -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
+
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />

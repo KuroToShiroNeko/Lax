@@ -208,12 +208,12 @@ export function parseMarkdownBlocks(content: string): MarkdownBlock[] {
     }
 
     // Checklist items
-    if (/^\s*[-*]\s+\[[ xX]\]\s+/.test(line)) {
+    if (/^\s*[-*+]\s+\[[ xX]\]\s+/.test(line)) {
       const startLine = i;
       const items: Array<{ lineIndex: number; checked: boolean; text: string }> =
         [];
       while (i < lines.length) {
-        const m = lines[i].match(/^\s*[-*]\s+\[([ xX])\]\s+(.*)$/);
+        const m = lines[i].match(/^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/);
         if (!m) break;
         items.push({
           lineIndex: i,
@@ -232,15 +232,15 @@ export function parseMarkdownBlocks(content: string): MarkdownBlock[] {
     }
 
     // Bullet or numbered list
-    if (/^\s*(?:[-*]|\d+\.)\s+/.test(line)) {
+    if (/^\s*(?:[-*+]|\d+\.)\s+/.test(line)) {
       const startLine = i;
       const ordered = /^\s*\d+\.\s+/.test(line);
       const items: string[] = [];
       while (i < lines.length) {
         const m = ordered
           ? lines[i].match(/^\s*\d+\.\s+(.*)$/)
-          : lines[i].match(/^\s*[-*]\s+(.*)$/);
-        if (!m || /^\s*[-*]\s+\[[ xX]\]\s+/.test(lines[i])) break;
+          : lines[i].match(/^\s*[-*+]\s+(.*)$/);
+        if (!m || /^\s*[-*+]\s+\[[ xX]\]\s+/.test(lines[i])) break;
         items.push(m[1]);
         i += 1;
       }
@@ -261,7 +261,7 @@ export function parseMarkdownBlocks(content: string): MarkdownBlock[] {
     while (
       i < lines.length &&
       lines[i].trim() &&
-      !/^(#{1,3}\s+|```|\$\$|>|\s*[-*]\s+|\s*\d+\.\s+|\s*(?:---|\*\*\*|___)\s*$)/.test(
+      !/^(#{1,3}\s+|```|\$\$|>|\s*[-*+]\s+|\s*\d+\.\s+|\s*(?:---|\*\*\*|___)\s*$)/.test(
         lines[i],
       ) &&
       !(lines[i].includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1]))

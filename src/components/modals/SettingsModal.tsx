@@ -171,9 +171,18 @@ export function SettingsModal({
     const trimmedEndpoint = endpoint.trim() || preset.defaultEndpoint;
     const trimmedModel = model.trim() || preset.defaultModel;
 
+    if (
+      provider === 'custom' &&
+      (trimmedEndpoint || trimmedKey) &&
+      !trimmedModel
+    ) {
+      showError('Enter a Model ID for your Custom / LAN provider before saving.');
+      return;
+    }
+
     const shouldSaveAi = preset.requiresKey
-      ? Boolean(trimmedKey)
-      : Boolean(trimmedEndpoint);
+      ? Boolean(trimmedKey && trimmedModel)
+      : Boolean(trimmedEndpoint && trimmedModel);
 
     updateProfile({
       displayName,
@@ -328,7 +337,7 @@ export function SettingsModal({
         />
 
         <p className="text-center text-[10px] tracking-[0.18em] uppercase text-zinc-500 pt-2">
-          Lax v1.2.0 · Local-First Encrypted Notes
+          Lax v1.2.1 · Local-First Encrypted Notes
         </p>
       </form>
     </div>

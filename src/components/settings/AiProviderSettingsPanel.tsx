@@ -185,7 +185,11 @@ export function AiProviderSettingsPanel({
           type="text"
           value={model}
           onChange={(e) => onModelChange(e.target.value)}
-          placeholder="Or type any model ID..."
+          placeholder={
+            provider === 'custom'
+              ? 'Required model ID (e.g. llama3, gpt-4o-mini)...'
+              : 'Or type any model ID...'
+          }
           aria-label="Custom model ID"
           className="w-full glass-pill rounded-2xl px-4 py-3 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-white/30"
         />

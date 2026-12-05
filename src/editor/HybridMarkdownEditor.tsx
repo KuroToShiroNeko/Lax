@@ -67,6 +67,7 @@ export function HybridMarkdownEditor({
   const [activeField, setActiveField] = useState<'source' | 'append'>('source');
 
   const [listening, setListening] = useState(false);
+  const [interimVoice, setInterimVoice] = useState('');
   const [editorError, setEditorError] = useState<string | null>(null);
   const latestValueRef = useRef(value);
   latestValueRef.current = value;
@@ -292,6 +293,7 @@ export function HybridMarkdownEditor({
 
   const handleVoiceToggle = () => {
     setEditorError(null);
+    setInterimVoice('');
     if (listening) {
       stopVoiceRef.current?.();
       stopVoiceRef.current = null;
@@ -300,7 +302,9 @@ export function HybridMarkdownEditor({
     }
     setListening(true);
     stopVoiceRef.current = startVoiceCapture({
+      onPartial: (text) => setInterimVoice(text),
       onTranscript: (text) => {
+        setInterimVoice('');
         if (mode === 'source') {
           const cur = latestValueRef.current;
           commit(cur.trimEnd() ? `${cur.trimEnd()} ${text}` : text, false);
@@ -308,9 +312,13 @@ export function HybridMarkdownEditor({
           setQuickAppendText((prev) => (prev ? `${prev} ${text}` : text));
         }
       },
-      onEnd: () => setListening(false),
+      onEnd: () => {
+        setListening(false);
+        setInterimVoice('');
+      },
       onError: (msg) => {
         setListening(false);
+        setInterimVoice('');
         setEditorError(msg);
       },
     });
@@ -360,6 +368,15 @@ export function HybridMarkdownEditor({
           >
             Dismiss
           </button>
+        </div>
+      )}
+
+      {listening && interimVoice && (
+        <div
+          role="status"
+          className="mb-2 px-3.5 py-1.5 rounded-2xl glass-pill text-[11px] text-zinc-300 italic truncate"
+        >
+          Listening: {interimVoice}
         </div>
       )}
 

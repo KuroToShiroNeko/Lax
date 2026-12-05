@@ -74,6 +74,7 @@ export function stripMarkdownForWidget(raw: string, maxChars = 600): string {
     .replace(/\$([^$\n]+)\$/g, '$1')
     .replace(/^>\s*\[!(?:info|warning|tip)\]\s*/gim, '')
     .replace(/^>\s?/gm, '')
+    .replace(/\\\|/g, '\u0000LAX_PIPE\u0000')
     .replace(/^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*$/gm, '')
     .replace(/\|/g, ' · ')
     .replace(/^#{1,6}\s+/gm, '')
@@ -81,7 +82,7 @@ export function stripMarkdownForWidget(raw: string, maxChars = 600): string {
     .replace(/^(\s*)[-*+]\s+\[\s\]\s+/gm, '$1☐ ')
     .replace(/^(\s*)[-*+]\s+/gm, '$1• ')
     .replace(/(\*\*|__|~~|`)/g, '')
-    .replace(/\\·/g, '|')
+    .replace(/\u0000LAX_PIPE\u0000/g, '|')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 

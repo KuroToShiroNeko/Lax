@@ -22,6 +22,7 @@ export interface ImageAttachmentPayload {
 }
 
 export interface ProviderChatParams {
+  provider?: AiProviderId;
   endpoint: string;
   apiKey: string;
   model: string;
@@ -31,6 +32,24 @@ export interface ProviderChatParams {
   imageAttachment?: ImageAttachmentPayload;
   toolContext?: AgentToolContext;
   actionsLog?: AgentToolExecutionLog[];
+}
+
+export function normalizeOpenAiCompatibleBaseUrl(
+  rawEndpoint: string,
+  provider?: AiProviderId,
+): string {
+  const base = rawEndpoint.trim().replace(/\/+$/, '');
+  if (!base) return base;
+  const looksLikeOllama =
+    provider === 'ollama' || /:11434\b/i.test(base);
+  if (
+    looksLikeOllama &&
+    !/\/v1(?:\/(?:chat\/completions|models))?$/i.test(base) &&
+    !/\/(?:chat\/completions|models)$/i.test(base)
+  ) {
+    return `${base}/v1`;
+  }
+  return base;
 }
 
 function splitDataUrl(dataBase64: string, fallbackMime: string): {
@@ -128,7 +147,7 @@ export async function callGeminiGenerateContent(
       systemInstruction: { parts: [{ text: AI_SYSTEM_INSTRUCTION }] },
       contents,
     };
-    if (enableTools) {
+    if (enableTools && round < MAX_TOOL_ROUNDS) {
       bodyObj.tools = [{ functionDeclarations: LAX_AGENT_TOOLS }];
     }
 
@@ -247,7 +266,7 @@ export async function callAnthropicMessages(
       system: AI_SYSTEM_INSTRUCTION,
       messages,
     };
-    if (enableTools) {
+    if (enableTools && round < MAX_TOOL_ROUNDS) {
       bodyObj.tools = LAX_AGENT_TOOLS.map((t) => ({
         name: t.name,
         description: t.description,
@@ -318,7 +337,10 @@ export async function callAnthropicMessages(
 export async function callOpenAiCompatibleChat(
   params: ProviderChatParams & { providerLabel: string },
 ): Promise<string> {
-  const trimmedEndpoint = params.endpoint.trim().replace(/\/+$/, '');
+  const trimmedEndpoint = normalizeOpenAiCompatibleBaseUrl(
+    params.endpoint,
+    params.provider,
+  );
   const url = trimmedEndpoint.endsWith('/chat/completions')
     ? trimmedEndpoint
     : `${trimmedEndpoint}/chat/completions`;
@@ -382,7 +404,7 @@ export async function callOpenAiCompatibleChat(
       model: params.model.trim(),
       messages,
     };
-    if (allowTools) {
+    if (allowTools && round < MAX_TOOL_ROUNDS) {
       bodyObj.tools = LAX_AGENT_TOOLS.map((t) => ({
         type: 'function',
         function: {
@@ -538,9 +560,10 @@ export async function fetchProviderModels(params: {
     return models.length > 0 ? models : preset.models;
   }
 
-  const modelsUrl = base.endsWith('/chat/completions')
-    ? base.replace(/\/chat\/completions$/, '/models')
-    : `${base}/models`;
+  const openAiBase = normalizeOpenAiCompatibleBaseUrl(base, params.provider);
+  const modelsUrl = openAiBase.endsWith('/chat/completions')
+    ? openAiBase.replace(/\/chat\/completions$/, '/models')
+    : `${openAiBase}/models`;
   const headers: Record<string, string> = {};
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 

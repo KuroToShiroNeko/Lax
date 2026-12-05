@@ -154,6 +154,11 @@ export const LAX_AGENT_TOOLS: LaxToolDefinition[] = [
           type: 'boolean',
           description: 'True to mark completed, false to mark open.',
         },
+        noteTitleOrId: {
+          type: 'string',
+          description:
+            'Optional note title or ID to target when similarly named tasks exist across multiple notes.',
+        },
       },
       required: ['taskText', 'completed'],
     },
@@ -410,11 +415,21 @@ export function executeAgentToolCall(
     const completed = Boolean(args.completed);
     if (!needle) return { error: 'taskText is required.' };
 
-    for (const note of ctx.notes) {
+    const rawNoteRef = String(args.noteTitleOrId ?? '').trim();
+    let candidateNotes = ctx.notes;
+    if (rawNoteRef) {
+      const targetNote = findNoteByRef(ctx.notes, rawNoteRef);
+      if (!targetNote) {
+        return { error: `Note "${rawNoteRef}" not found.` };
+      }
+      candidateNotes = [targetNote];
+    }
+
+    for (const note of candidateNotes) {
       const lines = note.content.split('\n');
       for (let idx = 0; idx < lines.length; idx += 1) {
         if (
-          /^\s*[-*]\s+\[[ xX]\]\s+/.test(lines[idx]) &&
+          /^\s*[-*+]\s+\[[ xX]\]\s+/.test(lines[idx]) &&
           lines[idx].toLowerCase().includes(needle)
         ) {
           const updated = ctx.toggleTaskAtLine(note.id, idx, completed);

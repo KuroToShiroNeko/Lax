@@ -24,6 +24,7 @@ export function QuickCaptureModal({
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [listening, setListening] = useState(false);
+  const [interimVoice, setInterimVoice] = useState('');
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const stopVoiceRef = useRef<(() => void) | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -36,22 +37,30 @@ export function QuickCaptureModal({
       stopVoiceRef.current?.();
       stopVoiceRef.current = null;
       setListening(false);
+      setInterimVoice('');
       setVoiceError(null);
       return;
     }
     setTitle('');
     setBody('');
+    setInterimVoice('');
     setVoiceError(null);
     setTarget(initialMode === 'task' ? 'task' : 'note');
     if (initialMode === 'voice' && isVoiceCaptureSupported()) {
       setListening(true);
       stopVoiceRef.current = startVoiceCapture({
+        onPartial: (text) => setInterimVoice(text),
         onTranscript: (text) => {
+          setInterimVoice('');
           setBody((prev) => (prev ? `${prev} ${text}` : text));
         },
-        onEnd: () => setListening(false),
+        onEnd: () => {
+          setListening(false);
+          setInterimVoice('');
+        },
         onError: (msg) => {
           setListening(false);
+          setInterimVoice('');
           setVoiceError(msg);
         },
       });
@@ -63,6 +72,7 @@ export function QuickCaptureModal({
 
   const handleVoiceToggle = () => {
     setVoiceError(null);
+    setInterimVoice('');
     if (listening) {
       stopVoiceRef.current?.();
       stopVoiceRef.current = null;
@@ -71,12 +81,18 @@ export function QuickCaptureModal({
     }
     setListening(true);
     stopVoiceRef.current = startVoiceCapture({
+      onPartial: (text) => setInterimVoice(text),
       onTranscript: (text) => {
+        setInterimVoice('');
         setBody((prev) => (prev ? `${prev} ${text}` : text));
       },
-      onEnd: () => setListening(false),
+      onEnd: () => {
+        setListening(false);
+        setInterimVoice('');
+      },
       onError: (msg) => {
         setListening(false);
+        setInterimVoice('');
         setVoiceError(msg);
       },
     });
@@ -237,9 +253,9 @@ export function QuickCaptureModal({
           className="w-full glass-pill rounded-2xl px-4 py-3 text-sm text-white placeholder:text-zinc-500 resize-none focus:outline-none focus:border-white/30"
         />
 
-        {voiceError && (
-          <p className="text-xs text-red-300 bg-red-500/10 border border-red-400/25 rounded-xl px-3 py-2">
-            {voiceError}
+        {listening && interimVoice && (
+          <p className="text-[11px] text-zinc-400 italic px-1 truncate">
+            Listening: {interimVoice}
           </p>
         )}
 

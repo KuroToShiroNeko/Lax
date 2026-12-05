@@ -5,6 +5,7 @@ import {
   askLaxAi,
   fetchAvailableModels,
   isAiConfigured,
+  selectBoundedNotesContext,
   type AgentToolExecutionLog,
 } from '../services/aiService';
 import {
@@ -12,24 +13,36 @@ import {
   stripMarkdownForSpeech,
 } from '../services/contentCompilers';
 import { createLaxDb } from '../db/laxDb';
-import { createEmptyDatabase, migrateDatabase } from '../db/schema';
+import {
+  LAX_DB_STORAGE_KEY,
+  createEmptyDatabase,
+  migrateDatabase,
+} from '../db/schema';
 import { executeAgentToolCall } from '../services/aiTools';
 import { HybridMarkdownEditor } from '../editor/HybridMarkdownEditor';
 import type { IVaultStorageAdapter } from '../storage/adapter';
 import type { AttachmentRecord } from '../types/lax';
 import { parseMarkdownBlocks, serializeTableToMarkdown } from '../editor/blockParser';
-import { extractInlineTags } from '../markdown/parsers';
+import {
+  extractInlineTags,
+  extractTasksFromNote,
+  toggleTaskLineInContent,
+} from '../markdown/parsers';
 import {
   buildWidgetSnapshot,
   stripMarkdownForWidget,
 } from '../native/widgetBridge';
+import { normalizeOpenAiCompatibleBaseUrl } from '../services/aiProviders';
 import { extractAttachmentTextWithAi } from '../utils/attachments';
 import { NoteEditorModal } from '../components/modals/NoteEditorModal';
+import { QuickCaptureModal } from '../components/modals/QuickCaptureModal';
+import { AppErrorBoundary } from '../components/common/AppErrorBoundary';
 import { LaxDbProvider } from '../context/LaxDbContext';
 
-describe('Beta Test Report Verification Suite (v1.2.0)', () => {
+describe('Beta Test Report Verification Suite (v1.2.1)', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    window.localStorage.removeItem(LAX_DB_STORAGE_KEY);
   });
 
   it('retains Gemini 1.5/2.0/2.5 production models when fetching live models and supports keyless custom LAN', async () => {
@@ -443,5 +456,231 @@ describe('Beta Test Report Verification Suite (v1.2.0)', () => {
     });
 
     expect(screen.getByRole('alert')).toHaveTextContent(/exceeds the 15 MB/i);
+  });
+
+  it('omits tools on the final agentic step so round 5 synthesizes a final text answer', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String((init as RequestInit).body));
+      const callNum = fetchMock.mock.calls.length;
+      if (callNum <= 4) {
+        expect(body.tools).toBeDefined();
+        return {
+          ok: true,
+          json: async () => ({
+            choices: [
+              {
+                message: {
+                  content: '',
+                  tool_calls: [
+                    {
+                      id: `call-${callNum}`,
+                      type: 'function',
+                      function: {
+                        name: 'search_notes',
+                        arguments: JSON.stringify({ query: 'roadmap' }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+        };
+      }
+      // On step 5 (round === MAX_TOOL_ROUNDS = 4), tools must be omitted
+      expect(body.tools).toBeUndefined();
+      return {
+        ok: true,
+        json: async () => ({
+          choices: [{ message: { content: 'Synthesized final answer after 4 tool rounds.' } }],
+        }),
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const dbApi = createLaxDb(window.localStorage, null);
+
+    const reply = await askLaxAi({
+      prompt: 'Analyze roadmap thoroughly',
+      notes: [],
+      config: {
+        provider: 'openai',
+        endpoint: AI_PROVIDER_PRESETS.openai.defaultEndpoint,
+        apiKey: 'sk-test',
+        model: 'gpt-4.1-mini',
+      },
+      toolContext: { notes: dbApi.notesRepo.list() },
+    });
+
+    expect(reply).toBe('Synthesized final answer after 4 tool rounds.');
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+
+  it('disambiguates toggle_task by optional noteTitleOrId parameter', () => {
+    const toggleSpy = vi.fn().mockImplementation((id: string) => ({
+      id,
+      title: 'Target',
+      content: '- [x] Review PR',
+      category: '',
+      folderId: null,
+      pinned: false,
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    }));
+
+    const res = executeAgentToolCall(
+      'toggle_task',
+      { taskText: 'Review PR', completed: true, noteTitleOrId: 'Backend Sprint' },
+      {
+        notes: [
+          {
+            id: 'n1',
+            title: 'Frontend Sprint',
+            content: '- [ ] Review PR',
+            category: '',
+            folderId: null,
+            pinned: false,
+            createdAt: '2026-01-01',
+            updatedAt: '2026-01-01',
+          },
+          {
+            id: 'n2',
+            title: 'Backend Sprint',
+            content: '+ [ ] Review PR',
+            category: '',
+            folderId: null,
+            pinned: false,
+            createdAt: '2026-01-01',
+            updatedAt: '2026-01-01',
+          },
+        ],
+        toggleTaskAtLine: toggleSpy,
+      },
+      [],
+    );
+
+    expect(res).toMatchObject({ ok: true, noteTitle: 'Backend Sprint', completed: true });
+    expect(toggleSpy).toHaveBeenCalledWith('n2', 0, true);
+  });
+
+  it('rejects custom provider with blank model and normalizes Ollama base URLs lacking /v1', () => {
+    expect(
+      isAiConfigured({
+        provider: 'custom',
+        endpoint: 'http://192.168.1.50:1234/v1',
+        apiKey: '',
+        model: '',
+      }),
+    ).toBe(false);
+
+    expect(
+      normalizeOpenAiCompatibleBaseUrl('http://localhost:11434', 'ollama'),
+    ).toBe('http://localhost:11434/v1');
+    expect(
+      normalizeOpenAiCompatibleBaseUrl('http://localhost:11434/v1/', 'ollama'),
+    ).toBe('http://localhost:11434/v1');
+    expect(
+      normalizeOpenAiCompatibleBaseUrl('http://192.168.1.50:11434', 'custom'),
+    ).toBe('http://192.168.1.50:11434/v1');
+  });
+
+  it('includes note properties and attachment extractedText in AI context builder', () => {
+    const attachment: AttachmentRecord = {
+      id: 'att-ocr',
+      name: 'invoice.png',
+      mimeType: 'image/png',
+      size: 1200,
+      dataBase64: 'data:image/png;base64,AA==',
+      extractedText: 'Total Due: $420 from Acme Cloud',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    };
+    const { formattedContext } = selectBoundedNotesContext({
+      prompt: 'Acme invoice status',
+      notes: [
+        {
+          id: 'n-prop',
+          title: 'Vendor Invoice',
+          content: 'Attached receipt:\n![[att:att-ocr|invoice.png]]',
+          category: 'finance',
+          folderId: null,
+          pinned: false,
+          properties: { Status: 'Pending', Tags: ['billing'] },
+          createdAt: '2026-01-01',
+          updatedAt: '2026-01-01',
+        },
+      ],
+      attachments: [attachment],
+    });
+
+    expect(formattedContext).toContain('Properties: Status=Pending; Tags=billing');
+    expect(formattedContext).toContain('[Attachment: invoice.png] Total Due: $420 from Acme Cloud');
+  });
+
+  it('renders QuickCaptureModal voice error only once and surfaces AppErrorBoundary E2EE warning', async () => {
+    // QuickCapture voice error (initialMode='voice' when SpeechRecognition.start throws) should render once, not twice
+    class FailingSpeechRecognition {
+      continuous = false;
+      interimResults = false;
+      lang = 'en-US';
+      onresult = null;
+      onerror = null;
+      onend = null;
+      start() {
+        throw new Error('Microphone permission denied.');
+      }
+      stop() {}
+    }
+    vi.stubGlobal('SpeechRecognition', FailingSpeechRecognition);
+    vi.stubGlobal('webkitSpeechRecognition', undefined);
+    const qc = render(
+      <LaxDbProvider>
+        <QuickCaptureModal open initialMode="voice" onClose={() => {}} />
+      </LaxDbProvider>,
+    );
+    expect(screen.getAllByText(/Microphone permission denied\./i)).toHaveLength(1);
+    qc.unmount();
+
+    // E2EE envelope warning on crash boundary
+    window.localStorage.setItem(
+      LAX_DB_STORAGE_KEY,
+      JSON.stringify({ v: 1, alg: 'AES-256-GCM', iv: 'abc', data: 'xyz' }),
+    );
+    const Boom = () => {
+      throw new Error('Render crash test');
+    };
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(
+      <AppErrorBoundary>
+        <Boom />
+      </AppErrorBoundary>,
+    );
+
+    expect(screen.getByText(/AES-256-GCM encryption is active/i)).toBeInTheDocument();
+  });
+
+  it('unescapes \\| in widget previews and parses + [ ] tasks consistently', () => {
+    expect(stripMarkdownForWidget('| Col A | a \\| b |\n| --- | --- |')).toContain('a | b');
+    expect(stripMarkdownForWidget('| Col A | a \\| b |\n| --- | --- |')).not.toContain('\\ ·');
+
+    const note = {
+      id: 'n-plus',
+      title: 'Plus Checklist',
+      content: '+ [ ] Buy milk !high\n- [x] Done item',
+      category: '',
+      folderId: null,
+      pinned: false,
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    };
+    const tasks = extractTasksFromNote(note);
+    expect(tasks).toHaveLength(2);
+    expect(tasks[0].text).toBe('Buy milk');
+
+    const toggled = toggleTaskLineInContent(note.content, 0, true, '2026-12-06');
+    expect(toggled).toContain('+ [x] Buy milk !high @done(2026-12-06)');
+
+    const blocks = parseMarkdownBlocks(note.content);
+    expect(blocks[0].type).toBe('checklist');
   });
 });

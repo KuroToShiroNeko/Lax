@@ -41,12 +41,30 @@ export function KnowledgeGraphModal({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [showTagHubs, setShowTagHubs] = useState(true);
+  const [isLightTheme, setIsLightTheme] = useState(
+    () =>
+      typeof document !== 'undefined' &&
+      document.documentElement.dataset.theme === 'light',
+  );
   const dragRef = useRef<{ active: boolean; x: number; y: number; moved: boolean }>({
     active: false,
     x: 0,
     y: 0,
     moved: false,
   });
+
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') return;
+    const syncTheme = () =>
+      setIsLightTheme(document.documentElement.dataset.theme === 'light');
+    syncTheme();
+    const observer = new MutationObserver(syncTheme);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
+    return () => observer.disconnect();
+  }, [open]);
 
   /**
    * Builds an O(N * T) bipartite graph (wikilinks + optional tag hubs) capped to
@@ -166,8 +184,12 @@ export function KnowledgeGraphModal({
       ctx.lineTo(b.x, b.y);
       ctx.strokeStyle =
         edge.kind === 'link'
-          ? 'rgba(167, 139, 250, 0.75)'
-          : 'rgba(255, 255, 255, 0.14)';
+          ? isLightTheme
+            ? 'rgba(109, 40, 217, 0.8)'
+            : 'rgba(167, 139, 250, 0.75)'
+          : isLightTheme
+            ? 'rgba(24, 24, 27, 0.22)'
+            : 'rgba(255, 255, 255, 0.14)';
       ctx.lineWidth = edge.kind === 'link' ? 1.5 : 0.8;
       ctx.stroke();
     }
@@ -182,16 +204,25 @@ export function KnowledgeGraphModal({
       ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
       ctx.fillStyle = node.kind === 'tag' ? '#A78BFA' : '#FF8C69';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+      ctx.strokeStyle = isLightTheme
+        ? 'rgba(24, 24, 27, 0.28)'
+        : 'rgba(255,255,255,0.4)';
       ctx.lineWidth = 1;
       ctx.stroke();
 
-      ctx.fillStyle = node.kind === 'tag' ? '#C4B5FD' : '#E4E4E7';
+      ctx.fillStyle =
+        node.kind === 'tag'
+          ? isLightTheme
+            ? '#6D28D9'
+            : '#C4B5FD'
+          : isLightTheme
+            ? '#18181B'
+            : '#E4E4E7';
       ctx.fillText(node.label.slice(0, 16), node.x, node.y + r + 11);
     }
 
     ctx.restore();
-  }, [open, graph, zoom, pan]);
+  }, [open, graph, zoom, pan, isLightTheme]);
 
   if (!open) return null;
 

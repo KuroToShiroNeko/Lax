@@ -122,5 +122,6 @@ export function isAiConfigured(
   const preset = AI_PROVIDER_PRESETS[provider];
   if (preset.requiresKey && !config.apiKey?.trim()) return false;
   const endpoint = config.endpoint?.trim() || preset.defaultEndpoint;
-  return Boolean(endpoint);
+  const model = config.model?.trim() || preset.defaultModel;
+  return Boolean(endpoint && model);
 }

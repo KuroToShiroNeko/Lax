@@ -113,6 +113,7 @@ export function AiView({
       const reply = await askLaxAi({
         prompt: trimmed,
         notes: contextNotes,
+        attachments,
         config: db.profile.aiProvider,
         index: vaultIndex,
         history,

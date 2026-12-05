@@ -230,7 +230,7 @@ export function extractTasksFromNote(note: NoteRecord): ParsedTaskItem[] {
   const lines = note.content.split('\n');
 
   lines.forEach((line, lineIndex) => {
-    const match = line.match(/^\s*[-*]\s+\[([ xX])\]\s+(.*)$/);
+    const match = line.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/);
     if (!match) return;
     const checked = match[1].toLowerCase() === 'x';
     const rawText = match[2];
@@ -281,7 +281,7 @@ export function toggleTaskLineInContent(
   const lines = content.split('\n');
   const line = lines[lineIndex];
   if (line === undefined) return content;
-  const match = line.match(/^(\s*[-*]\s+\[)([ xX])(\]\s+)(.*)$/);
+  const match = line.match(/^(\s*[-*+]\s+\[)([ xX])(\]\s+)(.*)$/);
   if (!match) return content;
 
   let body = match[4].replace(/\s*@done\([^)]+\)/g, '').trimEnd();
@@ -300,7 +300,7 @@ export function updateTaskMetadataInContent(
   const lines = content.split('\n');
   const line = lines[lineIndex];
   if (line === undefined) return content;
-  const match = line.match(/^(\s*[-*]\s+\[[ xX]\]\s+)(.*)$/);
+  const match = line.match(/^(\s*[-*+]\s+\[[ xX]\]\s+)(.*)$/);
   if (!match) return content;
 
   let body = match[2];

@@ -236,10 +236,13 @@ export function NoteEditorModal({
             category,
             folderId,
             pinned,
+            properties,
+            attachmentIds: note?.attachmentIds,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
           },
         ],
+        attachments,
         config: db.profile.aiProvider,
       });
 

@@ -31,6 +31,7 @@ export function isVoiceCaptureSupported(): boolean {
 
 export function startVoiceCapture(callbacks: {
   onTranscript: (text: string) => void;
+  onPartial?: (text: string) => void;
   onError?: (message: string) => void;
   onEnd?: () => void;
 }): (() => void) | null {
@@ -52,16 +53,27 @@ export function startVoiceCapture(callbacks: {
 
   recognition.onresult = (event) => {
     const finalized: string[] = [];
+    const interim: string[] = [];
+    let advancing = true;
     for (let i = emittedCount; i < event.results.length; i += 1) {
       const result = event.results[i];
       const isFinal = result?.isFinal !== false;
-      if (!isFinal) break;
       const item = result?.[0]?.transcript;
-      if (item?.trim()) finalized.push(item.trim());
-      emittedCount = i + 1;
+      if (!isFinal) {
+        advancing = false;
+        if (item?.trim()) interim.push(item.trim());
+        continue;
+      }
+      if (advancing) {
+        if (item?.trim()) finalized.push(item.trim());
+        emittedCount = i + 1;
+      }
     }
     if (finalized.length > 0) {
       callbacks.onTranscript(finalized.join(' '));
+    }
+    if (interim.length > 0) {
+      callbacks.onPartial?.(interim.join(' '));
     }
   };
 

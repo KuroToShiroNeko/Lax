@@ -69,7 +69,10 @@ html[data-theme='light'] .hover\:text-white:hover {
   color: #000000 !important;
 }
 
-html[data-theme='light'] .nav-pill-purple {
+html[data-theme='light'] .nav-pill-purple,
+html[data-theme='light'] .nav-pill-purple.text-white,
+html[data-theme='light'] .bg-red-500.text-white,
+html[data-theme='light'] .bg-red-600.text-white {
   color: #ffffff !important;
 }
 

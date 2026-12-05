@@ -15,7 +15,11 @@ import {
 } from './aiProviders';
 import type { AgentToolContext, AgentToolExecutionLog } from './aiTools';
 import type { VaultSearchIndex } from '../search/vaultIndex';
-import type { AiProviderConfig, NoteRecord } from '../types/lax';
+import type {
+  AiProviderConfig,
+  AttachmentRecord,
+  NoteRecord,
+} from '../types/lax';
 
 export {
   AI_PROVIDER_PRESETS,
@@ -41,6 +45,7 @@ export type { ChatTurnMessage, ImageAttachmentPayload } from './aiProviders';
 export async function askLaxAi(params: {
   prompt: string;
   notes: NoteRecord[];
+  attachments?: AttachmentRecord[];
   config: Partial<AiProviderConfig> | null | undefined;
   index?: VaultSearchIndex;
   history?: ChatTurnMessage[];
@@ -51,6 +56,7 @@ export async function askLaxAi(params: {
   const {
     prompt,
     notes,
+    attachments,
     config,
     index,
     history,
@@ -69,11 +75,13 @@ export async function askLaxAi(params: {
   const { formattedContext: noteContext } = selectBoundedNotesContext({
     prompt,
     notes,
+    attachments,
     index,
   });
 
   if (provider === 'gemini') {
     return callGeminiGenerateContent({
+      provider,
       endpoint,
       apiKey: config.apiKey,
       model,
@@ -88,6 +96,7 @@ export async function askLaxAi(params: {
 
   if (provider === 'anthropic') {
     return callAnthropicMessages({
+      provider,
       endpoint,
       apiKey: config.apiKey,
       model,
@@ -101,6 +110,7 @@ export async function askLaxAi(params: {
   }
 
   return callOpenAiCompatibleChat({
+    provider,
     providerLabel: preset.name,
     endpoint,
     apiKey: config.apiKey,

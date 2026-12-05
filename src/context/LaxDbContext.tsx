@@ -111,14 +111,14 @@ async function applyPendingWidgetToggles(): Promise<void> {
       const lineMatches =
         targetLine >= 0 &&
         targetLine < lines.length &&
-        /^\s*[-*]\s+\[[ xX]\]\s+/.test(lines[targetLine]) &&
+        /^\s*[-*+]\s+\[[ xX]\]\s+/.test(lines[targetLine]) &&
         (!item.taskText ||
           lines[targetLine].toLowerCase().includes(item.taskText.toLowerCase()));
       if (!lineMatches && item.taskText) {
         const needle = item.taskText.toLowerCase();
         const foundIdx = lines.findIndex(
           (l) =>
-            /^\s*[-*]\s+\[[ xX]\]\s+/.test(l) &&
+            /^\s*[-*+]\s+\[[ xX]\]\s+/.test(l) &&
             l.toLowerCase().includes(needle),
         );
         if (foundIdx === -1) continue;
