@@ -32,6 +32,12 @@ import type {
   TaskPriority,
 } from '../markdown/parsers';
 import { VaultSearchIndex } from '../search/vaultIndex';
+import {
+  buildWidgetSnapshot,
+  consumePendingWidgetToggles,
+  subscribeWidgetEvents,
+  syncWidgetSnapshot,
+} from '../native/widgetBridge';
 
 interface LaxDbContextValue {
   db: LaxDatabase;
@@ -98,20 +104,52 @@ export function LaxDbProvider({ children }: { children: React.ReactNode }) {
       Boolean(laxDb.read().profile.vaultSecurity?.enabled),
   );
   const indexRef = useRef<VaultSearchIndex>(new VaultSearchIndex());
+  const [widgetSyncReady, setWidgetSyncReady] = useState(false);
 
   useEffect(() => {
     let mounted = true;
-    void laxDb.hydrateFromIndexedDb().then(({ db: hydrated, locked }) => {
+    const reconcileWidgetToggles = async () => {
+      if (laxDb.vaultSecurity.isLocked()) return;
+      const pending = await consumePendingWidgetToggles();
+      for (const item of pending) {
+        try {
+          laxDb.notesRepo.toggleTaskAtLine(
+            item.noteId,
+            item.lineIndex,
+            item.checked,
+          );
+        } catch {
+          // Ignore stale widget task references if note or line was deleted
+        }
+      }
+    };
+
+    void laxDb.hydrateFromIndexedDb().then(async ({ db: hydrated, locked }) => {
       if (!mounted) return;
       setDb(hydrated);
       if (locked || hydrated.profile.vaultSecurity?.enabled) {
         setVaultLocked(true);
+      } else {
+        await reconcileWidgetToggles();
+      }
+      if (mounted) {
+        setWidgetSyncReady(true);
       }
     });
 
     const unsubscribe = laxDb.subscribe((nextDb) => {
       setDb(nextDb);
     });
+    const unsubscribeWidget = subscribeWidgetEvents({
+      onTaskToggled: () => {
+        void reconcileWidgetToggles();
+      },
+    });
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void reconcileWidgetToggles();
+      }
+    };
     const onStorage = (event: StorageEvent) => {
       if (event.key === LAX_DB_STORAGE_KEY || event.key === null) {
         setDb(laxDb.read());
@@ -122,11 +160,14 @@ export function LaxDbProvider({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener('storage', onStorage);
     window.addEventListener('beforeunload', onBeforeUnload);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       mounted = false;
       unsubscribe();
+      unsubscribeWidget();
       window.removeEventListener('storage', onStorage);
       window.removeEventListener('beforeunload', onBeforeUnload);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []);
 
@@ -197,7 +238,21 @@ export function LaxDbProvider({ children }: { children: React.ReactNode }) {
       },
       unlockVault: async (passphrase) => {
         const ok = await laxDb.vaultSecurity.unlock(passphrase);
-        if (ok) setVaultLocked(false);
+        if (ok) {
+          setVaultLocked(false);
+          const pending = await consumePendingWidgetToggles();
+          for (const item of pending) {
+            try {
+              laxDb.notesRepo.toggleTaskAtLine(
+                item.noteId,
+                item.lineIndex,
+                item.checked,
+              );
+            } catch {
+              // ignore stale item
+            }
+          }
+        }
         return ok;
       },
       lockVault: () => {
@@ -214,6 +269,17 @@ export function LaxDbProvider({ children }: { children: React.ReactNode }) {
       },
     };
   }, [db, vaultLocked]);
+
+  useEffect(() => {
+    if (!widgetSyncReady) return;
+    void syncWidgetSnapshot(
+      buildWidgetSnapshot({
+        notes: value.activeNotes,
+        tasks: value.allTasks,
+        vaultLocked,
+      }),
+    );
+  }, [widgetSyncReady, value.activeNotes, value.allTasks, vaultLocked]);
 
   return <LaxDbContext.Provider value={value}>{children}</LaxDbContext.Provider>;
 }

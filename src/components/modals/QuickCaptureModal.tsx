@@ -5,6 +5,7 @@ import { isVoiceCaptureSupported, startVoiceCapture } from '../../utils/voice';
 
 interface QuickCaptureModalProps {
   open: boolean;
+  initialMode?: 'note' | 'voice' | 'task';
   onClose: () => void;
   onOpenNote?: (noteId: string) => void;
 }
@@ -13,6 +14,7 @@ type CaptureTarget = 'note' | 'daily' | 'task';
 
 export function QuickCaptureModal({
   open,
+  initialMode = 'note',
   onClose,
   onOpenNote,
 }: QuickCaptureModalProps) {
@@ -33,8 +35,19 @@ export function QuickCaptureModal({
     }
     setTitle('');
     setBody('');
+    setTarget(initialMode === 'task' ? 'task' : 'note');
+    if (initialMode === 'voice' && isVoiceCaptureSupported()) {
+      setListening(true);
+      stopVoiceRef.current = startVoiceCapture({
+        onTranscript: (text) => {
+          setBody((prev) => (prev ? `${prev} ${text}` : text));
+        },
+        onEnd: () => setListening(false),
+        onError: () => setListening(false),
+      });
+    }
     setTimeout(() => inputRef.current?.focus(), 20);
-  }, [open]);
+  }, [open, initialMode]);
 
   if (!open) return null;
 

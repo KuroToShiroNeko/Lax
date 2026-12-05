@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_surface">#F4F4F6</color>
+    <color name="widget_chip">#E5E5EA</color>
+    <color name="widget_text_primary">#000000</color>
+    <color name="widget_text_secondary">#6E6E73</color>
+    <color name="widget_divider">#C7C7CC</color>
+    <color name="widget_accent_red">#D71921</color>
+    <color name="widget_on_red">#FFFFFF</color>
+</resources>

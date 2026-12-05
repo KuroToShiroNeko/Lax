@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { LaxDbProvider, useLaxDb } from './context/LaxDbContext';
@@ -23,6 +23,11 @@ import { ShortcutsModal } from './components/modals/ShortcutsModal';
 import { VaultLockScreen } from './components/modals/VaultLockScreen';
 import { LaxOpeningSequence } from './components/intro/LaxOpeningSequence';
 import { downloadUint8Array } from './utils/download';
+import {
+  consumeWidgetLaunchAction,
+  subscribeWidgetEvents,
+  type WidgetLaunchAction,
+} from './native/widgetBridge';
 
 const INTRO_SESSION_KEY = 'lax.intro.played.v1';
 import type {
@@ -67,9 +72,13 @@ function LaxWorkspace() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
+  const [quickCaptureMode, setQuickCaptureMode] = useState<
+    'note' | 'voice' | 'task'
+  >('note');
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [graphOpen, setGraphOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const pendingWidgetActionRef = useRef<WidgetLaunchAction | null>(null);
   const [introActive, setIntroActive] = useState<boolean>(() => {
     if (db.profile.startupAnimation === false) return false;
     try {
@@ -131,6 +140,64 @@ function LaxWorkspace() {
     setEditingNote(daily);
     setEditorOpen(true);
   }, [getOrCreateDailyNote]);
+
+  const executeWidgetAction = useCallback(
+    (action: WidgetLaunchAction) => {
+      setIntroActive(false);
+      if (vaultLocked) {
+        pendingWidgetActionRef.current = action;
+        return;
+      }
+      pendingWidgetActionRef.current = null;
+      if (action.route === 'quick_capture') {
+        setQuickCaptureMode(action.captureMode ?? 'note');
+        setQuickCaptureOpen(true);
+        return;
+      }
+      if (action.route === 'tasks') {
+        setSubView('none');
+        setActiveTab('tasks');
+        return;
+      }
+      if (action.route === 'daily') {
+        openDailyNote();
+        return;
+      }
+      if (action.route === 'note' && action.noteId) {
+        const target = activeNotes.find((n) => n.id === action.noteId);
+        if (target) {
+          openEditNote(target);
+        } else {
+          openDailyNote();
+        }
+      }
+    },
+    [activeNotes, openDailyNote, openEditNote, vaultLocked],
+  );
+
+  useEffect(() => {
+    let mounted = true;
+    void consumeWidgetLaunchAction().then((action) => {
+      if (mounted && action) {
+        executeWidgetAction(action);
+      }
+    });
+    const unsubscribe = subscribeWidgetEvents({
+      onLaunchAction: (action) => executeWidgetAction(action),
+    });
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, [executeWidgetAction]);
+
+  useEffect(() => {
+    if (!vaultLocked && pendingWidgetActionRef.current) {
+      const action = pendingWidgetActionRef.current;
+      pendingWidgetActionRef.current = null;
+      executeWidgetAction(action);
+    }
+  }, [vaultLocked, executeWidgetAction]);
 
   const openNoteByTitle = useCallback(
     (targetTitle: string) => {
@@ -408,7 +475,11 @@ function LaxWorkspace() {
 
       <QuickCaptureModal
         open={quickCaptureOpen}
-        onClose={() => setQuickCaptureOpen(false)}
+        initialMode={quickCaptureMode}
+        onClose={() => {
+          setQuickCaptureOpen(false);
+          setQuickCaptureMode('note');
+        }}
         onOpenNote={(id) => {
           const found = activeNotes.find((n) => n.id === id);
           if (found) openEditNote(found);

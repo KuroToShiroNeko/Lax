@@ -4,4 +4,14 @@
     <string name="title_activity_main">Lax</string>
     <string name="package_name">com.lax.notes</string>
     <string name="custom_url_scheme">com.lax.notes</string>
+    <string name="widget_capture_label">Lax • Capture</string>
+    <string name="widget_capture_desc">Zero-friction quick note, voice dictation, and checklist capture</string>
+    <string name="widget_tasks_label">Lax • Today Tasks</string>
+    <string name="widget_tasks_desc">Interactive Nothing-styled daily checklist synced with your notes</string>
+    <string name="widget_note_label">Lax • Scratchpad</string>
+    <string name="widget_note_desc">Pin any note or Today\'s Daily Note to your home screen</string>
+    <string name="widget_action_new_note">New note</string>
+    <string name="widget_action_voice">Voice note</string>
+    <string name="widget_action_checklist">Quick checklist</string>
+    <string name="widget_action_add_task">Add task</string>
 </resources>

@@ -1,5 +1,6 @@
 package com.lax.notes;
 
+import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
@@ -9,10 +10,16 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import com.lax.notes.widget.LaxWidgetIntents;
+import com.lax.notes.widget.LaxWidgetPlugin;
+import com.lax.notes.widget.LaxWidgetStore;
+import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(LaxWidgetPlugin.class);
+        captureWidgetIntent(getIntent(), false);
         super.onCreate(savedInstanceState);
 
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
@@ -37,6 +44,22 @@ public class MainActivity extends BridgeActivity {
                 return WindowInsetsCompat.CONSUMED;
             });
             ViewCompat.requestApplyInsets(contentView);
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        captureWidgetIntent(intent, true);
+    }
+
+    private void captureWidgetIntent(Intent intent, boolean isWarm) {
+        JSONObject payload = LaxWidgetIntents.extractLaunchPayload(intent);
+        if (payload == null) return;
+        LaxWidgetStore.setPendingLaunchAction(this, payload);
+        if (isWarm) {
+            LaxWidgetPlugin.dispatchWarmLaunchAction(payload);
         }
     }
 }
