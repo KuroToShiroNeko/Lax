@@ -125,3 +125,227 @@ html[data-font-size='lg'] {
 .safe-pb {
   padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
 }
+
+/* ============================================================
+   Lax 3D Cinema Opening Sequence & Tactile Motion Primitives
+   ============================================================ */
+.lax-intro-stage {
+  background:
+    radial-gradient(circle at 50% 42%, rgba(167, 139, 250, 0.14) 0%, rgba(255, 140, 105, 0.06) 28%, rgba(5, 5, 7, 0.96) 62%, #020203 100%),
+    #020203;
+  perspective: 1200px;
+  transform-style: preserve-3d;
+}
+
+.lax-3d-preserve {
+  transform-style: preserve-3d;
+}
+
+@keyframes lax-eye-awaken {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, -140px) scale(0.68);
+    filter: blur(6px);
+  }
+  42% {
+    opacity: 1;
+    transform: translate3d(0, 0, 24px) scale(1.03);
+    filter: blur(0px);
+  }
+  78% {
+    opacity: 0.92;
+    transform: translate3d(0, 0, 26px) scale(1);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 28px) scale(0.98);
+    filter: blur(1px);
+  }
+}
+
+@keyframes lax-plane-converge-left {
+  0% {
+    opacity: 0;
+    transform: translate3d(-170px, 64px, -320px) rotateY(46deg) rotateX(18deg) rotateZ(-16deg) scale(1.1);
+  }
+  42% {
+    opacity: 0.78;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-6px, -4px, 14px) rotateY(6deg) rotateX(2deg) rotateZ(-3deg) scale(0.82);
+  }
+}
+
+@keyframes lax-plane-converge-right {
+  0% {
+    opacity: 0;
+    transform: translate3d(170px, -48px, -300px) rotateY(-46deg) rotateX(-16deg) rotateZ(18deg) scale(1.1);
+  }
+  42% {
+    opacity: 0.72;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(6px, 4px, 18px) rotateY(-8deg) rotateX(-2deg) rotateZ(3deg) scale(0.82);
+  }
+}
+
+@keyframes lax-ribbon-sweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 90px, -360px) scaleY(1.35) rotateX(26deg);
+  }
+  48% {
+    opacity: 0.62;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -14px, 40px) scaleY(0.85) rotateX(0deg);
+  }
+}
+
+@keyframes lax-hero-3d-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, -220px) rotateX(22deg) rotateY(-16deg) scale(0.76);
+    filter: brightness(0.75) blur(4px);
+  }
+  58% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 32px) rotateX(-2deg) rotateY(2deg) scale(1.02);
+    filter: brightness(1.06) blur(0px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 24px) rotateX(0deg) rotateY(0deg) scale(1);
+    filter: brightness(1) blur(0px);
+  }
+}
+
+@keyframes lax-specular-sweep {
+  0% {
+    opacity: 0;
+    transform: translateX(-165%) skewX(-24deg);
+  }
+  20% {
+    opacity: 0.92;
+  }
+  75% {
+    opacity: 0.72;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(230%) skewX(-24deg);
+  }
+}
+
+@keyframes lax-orbital-spin {
+  0% {
+    opacity: 0;
+    transform: translateZ(-56px) rotateX(74deg) rotateZ(0deg) scale(0.68);
+  }
+  28% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0.58;
+    transform: translateZ(-56px) rotateX(74deg) rotateZ(180deg) scale(1.08);
+  }
+}
+
+@keyframes lax-filament-expand {
+  0% {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  40% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+  100% {
+    opacity: 0.76;
+    transform: scaleX(1.04);
+  }
+}
+
+@keyframes lax-tagline-reveal {
+  0% {
+    opacity: 0;
+    letter-spacing: 0.56em;
+    transform: translate3d(0, 10px, 16px);
+  }
+  100% {
+    opacity: 1;
+    letter-spacing: 0.34em;
+    transform: translate3d(0, 0, 32px);
+  }
+}
+
+@keyframes lax-workspace-enter {
+  0% {
+    opacity: 0.85;
+    transform: scale(0.978);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.lax-eye-awaken {
+  animation: lax-eye-awaken 0.58s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.lax-plane-left {
+  animation: lax-plane-converge-left 0.76s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.lax-plane-right {
+  animation: lax-plane-converge-right 0.76s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.lax-ribbon-sweep {
+  animation: lax-ribbon-sweep 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.lax-hero-3d-enter {
+  animation: lax-hero-3d-enter 0.82s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.lax-specular-sweep {
+  animation: lax-specular-sweep 0.92s cubic-bezier(0.25, 1, 0.5, 1) 0.28s forwards;
+}
+
+.lax-orbital-spin {
+  animation: lax-orbital-spin 1.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.lax-filament-expand {
+  animation: lax-filament-expand 0.72s cubic-bezier(0.16, 1, 0.3, 1) 0.22s both;
+}
+
+.lax-tagline-reveal {
+  animation: lax-tagline-reveal 0.68s cubic-bezier(0.16, 1, 0.3, 1) 0.3s both;
+}
+
+.lax-workspace-enter {
+  animation: lax-workspace-enter 0.48s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lax-eye-awaken,
+  .lax-plane-left,
+  .lax-plane-right,
+  .lax-ribbon-sweep,
+  .lax-hero-3d-enter,
+  .lax-specular-sweep,
+  .lax-orbital-spin,
+  .lax-filament-expand,
+  .lax-tagline-reveal,
+  .lax-workspace-enter {
+    animation: none !important;
+    transform: none !important;
+  }
+}

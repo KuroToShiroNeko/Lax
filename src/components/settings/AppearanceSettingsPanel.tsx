@@ -1,3 +1,4 @@
+import { Sparkles } from 'lucide-react';
 import type {
   FontFamilyOption,
   FontSizeOption,
@@ -14,6 +15,9 @@ interface AppearanceSettingsPanelProps {
   onFontSizeChange: (fontSize: FontSizeOption) => void;
   readingMeasure: ReadingMeasureOption;
   onReadingMeasureChange: (measure: ReadingMeasureOption) => void;
+  startupAnimation: boolean;
+  onStartupAnimationChange: (enabled: boolean) => void;
+  onReplayIntro?: () => void;
 }
 
 export function AppearanceSettingsPanel({
@@ -25,6 +29,9 @@ export function AppearanceSettingsPanel({
   onFontSizeChange,
   readingMeasure,
   onReadingMeasureChange,
+  startupAnimation,
+  onStartupAnimationChange,
+  onReplayIntro,
 }: AppearanceSettingsPanelProps) {
   return (
     <section className="space-y-3 pt-2 border-t border-white/5">
@@ -93,6 +100,27 @@ export function AppearanceSettingsPanel({
             {opt.label}
           </button>
         ))}
+      </div>
+
+      <div className="flex items-center justify-between gap-2 glass-pill rounded-2xl px-3.5 py-2.5">
+        <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={startupAnimation}
+            onChange={(e) => onStartupAnimationChange(e.target.checked)}
+          />
+          3D Opening Sequence
+        </label>
+        {onReplayIntro && (
+          <button
+            type="button"
+            onClick={onReplayIntro}
+            className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white/10 text-[11px] font-medium text-white hover:bg-white/20"
+          >
+            <Sparkles className="w-3 h-3 text-[#A78BFA]" />
+            Replay
+          </button>
+        )}
       </div>
     </section>
   );

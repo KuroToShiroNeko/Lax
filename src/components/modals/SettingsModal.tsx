@@ -23,9 +23,14 @@ import { BackupExportPanel } from '../settings/BackupExportPanel';
 interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
+  onReplayIntro?: () => void;
 }
 
-export function SettingsModal({ open, onClose }: SettingsModalProps) {
+export function SettingsModal({
+  open,
+  onClose,
+  onReplayIntro,
+}: SettingsModalProps) {
   const {
     db,
     activeFolders,
@@ -62,6 +67,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const [fontFamily, setFontFamily] = useState<FontFamilyOption>('sans');
   const [readingMeasure, setReadingMeasure] =
     useState<ReadingMeasureOption>('comfortable');
+  const [startupAnimation, setStartupAnimation] = useState(true);
 
   const [status, setStatus] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -90,6 +96,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     setFontSize(db.profile.fontSize ?? 'md');
     setFontFamily(db.profile.fontFamily ?? 'sans');
     setReadingMeasure(db.profile.readingMeasure ?? 'comfortable');
+    setStartupAnimation(db.profile.startupAnimation ?? true);
     setFetchedModels(null);
     setShowApiKey(false);
     setStatus(null);
@@ -171,6 +178,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
       fontSize,
       fontFamily,
       readingMeasure,
+      startupAnimation,
       aiProvider: shouldSaveAi
         ? {
             provider,
@@ -253,6 +261,16 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           onFontSizeChange={setFontSize}
           readingMeasure={readingMeasure}
           onReadingMeasureChange={setReadingMeasure}
+          startupAnimation={startupAnimation}
+          onStartupAnimationChange={setStartupAnimation}
+          onReplayIntro={
+            onReplayIntro
+              ? () => {
+                  onClose();
+                  onReplayIntro();
+                }
+              : undefined
+          }
         />
 
         <AiProviderSettingsPanel

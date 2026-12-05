@@ -42,6 +42,7 @@ export interface UserProfile {
   fontSize?: FontSizeOption;
   fontFamily?: FontFamilyOption;
   readingMeasure?: ReadingMeasureOption;
+  startupAnimation?: boolean;
   vaultSecurity?: VaultSecurityConfig | null;
 }
 

@@ -1,8 +1,15 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 
 describe('Lax App', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   it('renders empty state with zero stock data or fake status bar', () => {
     render(<App />);
 
@@ -106,5 +113,21 @@ describe('Lax App', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Lax AI' }));
     expect(screen.queryByText('Temporary Scratchpad')).not.toBeInTheDocument();
+  });
+
+  it('allows skipping the opening animation and replaying it from Settings', () => {
+    render(<App />);
+
+    expect(
+      screen.getByRole('region', { name: 'Lax opening animation' }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Skip intro' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Replay' }));
+
+    expect(
+      screen.getByRole('region', { name: 'Lax opening animation' }),
+    ).toBeInTheDocument();
   });
 });

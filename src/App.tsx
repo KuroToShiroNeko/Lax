@@ -21,7 +21,10 @@ import { CommandPaletteModal } from './components/modals/CommandPaletteModal';
 import { KnowledgeGraphModal } from './components/graph/KnowledgeGraphModal';
 import { ShortcutsModal } from './components/modals/ShortcutsModal';
 import { VaultLockScreen } from './components/modals/VaultLockScreen';
+import { LaxOpeningSequence } from './components/intro/LaxOpeningSequence';
 import { downloadUint8Array } from './utils/download';
+
+const INTRO_SESSION_KEY = 'lax.intro.played.v1';
 import type {
   FolderRecord,
   NavTab,
@@ -67,6 +70,25 @@ function LaxWorkspace() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [graphOpen, setGraphOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [introActive, setIntroActive] = useState<boolean>(() => {
+    if (db.profile.startupAnimation === false) return false;
+    try {
+      return window.sessionStorage?.getItem(INTRO_SESSION_KEY) !== '1';
+    } catch {
+      return true;
+    }
+  });
+  const [workspaceSettling, setWorkspaceSettling] = useState(false);
+
+  const handleIntroComplete = useCallback(() => {
+    setIntroActive(false);
+    setWorkspaceSettling(true);
+    try {
+      window.sessionStorage?.setItem(INTRO_SESSION_KEY, '1');
+    } catch {
+      // ignore storage errors in restricted contexts
+    }
+  }, []);
 
   // Sync theme, font family, font size onto <html>
   useEffect(() => {
@@ -182,7 +204,12 @@ function LaxWorkspace() {
   ]);
 
   if (vaultLocked) {
-    return <VaultLockScreen onUnlock={unlockVault} />;
+    return (
+      <>
+        <VaultLockScreen onUnlock={unlockVault} />
+        {introActive && <LaxOpeningSequence onComplete={handleIntroComplete} />}
+      </>
+    );
   }
 
   const handleSelectTab = (tab: NavTab) => {
@@ -340,7 +367,9 @@ function LaxWorkspace() {
         <FloatingTabBar activeTab={activeTab} onSelectTab={handleSelectTab} />
       }
     >
-      {renderScreen()}
+      <div className={workspaceSettling ? 'lax-workspace-enter flex-1 flex flex-col overflow-hidden' : 'flex-1 flex flex-col overflow-hidden'}>
+        {renderScreen()}
+      </div>
 
       <NoteEditorModal
         open={editorOpen}
@@ -369,6 +398,7 @@ function LaxWorkspace() {
       <SettingsModal
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
+        onReplayIntro={() => setIntroActive(true)}
       />
 
       <NotificationsModal
@@ -414,6 +444,8 @@ function LaxWorkspace() {
         open={shortcutsOpen}
         onClose={() => setShortcutsOpen(false)}
       />
+
+      {introActive && <LaxOpeningSequence onComplete={handleIntroComplete} />}
     </MobileShell>
   );
 }
