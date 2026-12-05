@@ -88,4 +88,56 @@ describe('aiService', () => {
       }),
     );
   });
+
+  it('calls Anthropic native Messages API and allows local Ollama without API key', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          content: [{ type: 'text', text: 'Anthropic reply [[Note A]]' }],
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          choices: [{ message: { content: 'Local Ollama reply' } }],
+        }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const anthropicReply = await askLaxAi({
+      prompt: 'Analyze',
+      notes: [],
+      config: {
+        provider: 'anthropic',
+        endpoint: AI_PROVIDER_PRESETS.anthropic.defaultEndpoint,
+        apiKey: 'sk-ant-test',
+        model: 'claude-4.5-sonnet',
+      },
+    });
+    expect(anthropicReply).toContain('Anthropic reply');
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      'https://api.anthropic.com/v1/messages',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'x-api-key': 'sk-ant-test' }),
+      }),
+    );
+
+    const ollamaConfig = {
+      provider: 'ollama' as const,
+      endpoint: AI_PROVIDER_PRESETS.ollama.defaultEndpoint,
+      apiKey: '',
+      model: 'llama3.3',
+    };
+    expect(isAiConfigured(ollamaConfig)).toBe(true);
+    const ollamaReply = await askLaxAi({
+      prompt: 'Hello local',
+      notes: [],
+      config: ollamaConfig,
+    });
+    expect(ollamaReply).toBe('Local Ollama reply');
+  });
 });

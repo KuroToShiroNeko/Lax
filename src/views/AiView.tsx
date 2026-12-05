@@ -14,6 +14,7 @@ interface AiViewProps {
   mode: 'chat' | 'ai';
   onOpenSettings: () => void;
   onNoteCreated: () => void;
+  onOpenCitedNote?: (title: string) => void;
 }
 
 const QUICK_PROMPTS = [
@@ -22,7 +23,12 @@ const QUICK_PROMPTS = [
   'Create a structured study guide',
 ];
 
-export function AiView({ mode, onOpenSettings, onNoteCreated }: AiViewProps) {
+export function AiView({
+  mode,
+  onOpenSettings,
+  onNoteCreated,
+  onOpenCitedNote,
+}: AiViewProps) {
   const { db, appendChatMessage, clearChat, createNote } = useLaxDb();
   const [prompt, setPrompt] = useState('');
   const [loading, setLoading] = useState(false);
@@ -242,7 +248,26 @@ export function AiView({ mode, onOpenSettings, onNoteCreated }: AiViewProps) {
                   : 'glass-pill text-zinc-200 mr-4'
               }`}
             >
-              <p className="whitespace-pre-wrap">{msg.content}</p>
+              <p className="whitespace-pre-wrap">
+                {msg.content.split(/(\[\[[^[\]]+\]\])/g).map((part, idx) => {
+                  const m = part.match(/^\[\[([^[\]|]+?)(?:\|([^[\]]+?))?\]\]$/);
+                  if (m && onOpenCitedNote) {
+                    const target = m[1].trim();
+                    const label = m[2]?.trim() || target;
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => onOpenCitedNote(target)}
+                        className="text-[#A78BFA] hover:underline font-semibold mx-0.5"
+                      >
+                        [[{label}]]
+                      </button>
+                    );
+                  }
+                  return <React.Fragment key={idx}>{part}</React.Fragment>;
+                })}
+              </p>
               {msg.role === 'assistant' && (
                 <button
                   type="button"

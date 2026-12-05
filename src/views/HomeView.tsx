@@ -12,6 +12,12 @@ interface HomeViewProps {
   onOpenMyNotes: () => void;
   onOpenCreatePodcast: () => void;
   onOpenAiCreate: () => void;
+  onOpenDailyNote: () => void;
+  onOpenQuickCapture: () => void;
+  onOpenCommandPalette: () => void;
+  onOpenTasks: () => void;
+  onOpenDatabase: () => void;
+  onOpenGraph: () => void;
   onSelectFolder: (folder: FolderRecord) => void;
   onSeeAllFolders: () => void;
   onCreateFolder: () => void;
@@ -26,13 +32,20 @@ export function HomeView({
   onOpenMyNotes,
   onOpenCreatePodcast,
   onOpenAiCreate,
+  onOpenDailyNote,
+  onOpenQuickCapture,
+  onOpenCommandPalette,
+  onOpenTasks,
+  onOpenDatabase,
+  onOpenGraph,
   onSelectFolder,
   onSeeAllFolders,
   onCreateFolder,
   onOpenNote,
   onCreateNote,
 }: HomeViewProps) {
-  const { db, unreadNotificationsCount, queryNotes } = useLaxDb();
+  const { db, activeFolders, activeNotes, unreadNotificationsCount, queryNotes } =
+    useLaxDb();
   const latestNotes = queryNotes({ limit: 5 });
 
   return (
@@ -51,11 +64,17 @@ export function HomeView({
           onOpenMyNotes={onOpenMyNotes}
           onOpenCreatePodcast={onOpenCreatePodcast}
           onOpenAiCreate={onOpenAiCreate}
+          onOpenDailyNote={onOpenDailyNote}
+          onOpenQuickCapture={onOpenQuickCapture}
+          onOpenCommandPalette={onOpenCommandPalette}
+          onOpenTasks={onOpenTasks}
+          onOpenDatabase={onOpenDatabase}
+          onOpenGraph={onOpenGraph}
         />
 
         <FolderCarousel
-          folders={db.folders}
-          notes={db.notes}
+          folders={activeFolders}
+          notes={activeNotes}
           onSelectFolder={onSelectFolder}
           onSeeAll={onSeeAllFolders}
           onCreateFolder={onCreateFolder}
@@ -63,7 +82,7 @@ export function HomeView({
 
         <LatestNotesSection
           notes={latestNotes}
-          folders={db.folders}
+          folders={activeFolders}
           onOpenNote={onOpenNote}
           onSeeAll={onOpenMyNotes}
           onCreateNote={onCreateNote}

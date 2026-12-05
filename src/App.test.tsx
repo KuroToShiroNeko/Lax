@@ -15,7 +15,7 @@ describe('Lax App', () => {
     expect(screen.getByText('No notes yet')).toBeInTheDocument();
   });
 
-  it('creates a folder and a note and persists them in localStorage', () => {
+  it('creates a folder and a note in hybrid editor and persists them', () => {
     const { unmount } = render(<App />);
 
     fireEvent.click(screen.getByText('No folders yet'));
@@ -33,8 +33,8 @@ describe('Lax App', () => {
       target: { value: 'Planning' },
     });
     fireEvent.change(
-      screen.getByPlaceholderText('Start writing your thoughts...'),
-      { target: { value: 'Ship Android APK build.' } },
+      screen.getByPlaceholderText(/Start writing\.\.\./),
+      { target: { value: '- [ ] Ship Android APK build.' } },
     );
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -44,9 +44,17 @@ describe('Lax App', () => {
     render(<App />);
     expect(screen.getByText('Projects')).toBeInTheDocument();
     expect(screen.getByText('Roadmap')).toBeInTheDocument();
+
+    // Verify Tasks View rolls up inline checklist and toggles bi-directionally
+    fireEvent.click(screen.getByRole('button', { name: 'Tasks' }));
+    expect(screen.getByText('Ship Android APK build.')).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Complete "Ship Android APK build."' }),
+    );
+    expect(screen.getByText('Done (1)')).toBeInTheDocument();
   });
 
-  it('supports switching between OpenAI, Grok, and Gemini providers in Settings', () => {
+  it('supports switching between OpenAI, Anthropic, Grok, Gemini, and Ollama in Settings', () => {
     render(<App />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
@@ -62,5 +70,16 @@ describe('Lax App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
     fireEvent.click(screen.getByRole('button', { name: 'Lax AI' }));
     expect(screen.getByText(/Gemini · gemini-4-hydrogen/)).toBeInTheDocument();
+  });
+
+  it('opens Command Palette with Ctrl+K and navigates to Database Table/Board view', () => {
+    render(<App />);
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(screen.getByRole('dialog', { name: 'Command Palette' })).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Open Properties Table & Board'));
+    expect(screen.getByText('Properties DB')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Board view' }));
+    expect(screen.getAllByText('Unassigned').length).toBeGreaterThanOrEqual(1);
   });
 });

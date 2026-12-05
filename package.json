@@ -18,6 +18,9 @@
     "@capacitor/core": "^7.4.4",
     "@capacitor/status-bar": "^7.0.3",
     "@fontsource/plus-jakarta-sans": "^5.2.8",
+    "@types/katex": "^0.16.8",
+    "fflate": "^0.8.3",
+    "katex": "^0.19.1",
     "lucide-react": "^0.546.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1"

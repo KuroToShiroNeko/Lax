@@ -1,10 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Archive,
   Download,
   Eye,
   EyeOff,
+  FileUp,
+  Lock,
   RefreshCw,
   RotateCcw,
+  ShieldCheck,
   Upload,
   User,
   X,
@@ -16,7 +20,13 @@ import {
   resolveProviderId,
   type AiModelOption,
 } from '../../services/aiService';
-import type { AiProviderId } from '../../types/lax';
+import type {
+  AiProviderId,
+  FontFamilyOption,
+  FontSizeOption,
+  ReadingMeasureOption,
+  ThemeMode,
+} from '../../types/lax';
 import { processAvatarFile } from '../../utils/image';
 import { getInitials } from '../../utils/time';
 
@@ -25,10 +35,31 @@ interface SettingsModalProps {
   onClose: () => void;
 }
 
-const PROVIDER_ORDER: AiProviderId[] = ['openai', 'grok', 'gemini', 'custom'];
+const PROVIDER_ORDER: AiProviderId[] = [
+  'openai',
+  'anthropic',
+  'grok',
+  'gemini',
+  'ollama',
+  'custom',
+];
 
 export function SettingsModal({ open, onClose }: SettingsModalProps) {
-  const { db, updateProfile, exportJson, importJson, resetDatabase } = useLaxDb();
+  const {
+    db,
+    activeFolders,
+    activeNotes,
+    updateProfile,
+    exportJson,
+    importJson,
+    exportZipBytes,
+    importZipBytes,
+    importMarkdownFiles,
+    enableVaultLock,
+    lockVault,
+    disableVaultLock,
+    resetDatabase,
+  } = useLaxDb();
 
   const [displayName, setDisplayName] = useState('');
   const [avatarDataUrl, setAvatarDataUrl] = useState<string | null>(null);
@@ -44,12 +75,26 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   );
   const [fetchingModels, setFetchingModels] = useState(false);
 
+  // Appearance & Typography
+  const [theme, setTheme] = useState<ThemeMode>('dark');
+  const [fontSize, setFontSize] = useState<FontSizeOption>('md');
+  const [fontFamily, setFontFamily] = useState<FontFamilyOption>('sans');
+  const [readingMeasure, setReadingMeasure] =
+    useState<ReadingMeasureOption>('comfortable');
+
+  // Vault Security
+  const [vaultPin, setVaultPin] = useState('');
+  const [encryptAtRest, setEncryptAtRest] = useState(true);
+
   const [status, setStatus] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
 
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
+  const mergeInputRef = useRef<HTMLInputElement | null>(null);
+  const zipImportInputRef = useRef<HTMLInputElement | null>(null);
+  const mdImportInputRef = useRef<HTMLInputElement | null>(null);
   const wasOpenRef = useRef(false);
 
   useEffect(() => {
@@ -71,6 +116,11 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     setEndpoint(saved?.endpoint || preset.defaultEndpoint);
     setApiKey(saved?.apiKey || '');
     setModel(saved?.model || preset.defaultModel);
+    setTheme(db.profile.theme ?? 'dark');
+    setFontSize(db.profile.fontSize ?? 'md');
+    setFontFamily(db.profile.fontFamily ?? 'sans');
+    setReadingMeasure(db.profile.readingMeasure ?? 'comfortable');
+    setVaultPin('');
     setFetchedModels(null);
     setShowApiKey(false);
     setStatus(null);
@@ -150,16 +200,23 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    const preset = AI_PROVIDER_PRESETS[provider];
     const trimmedKey = apiKey.trim();
-    const trimmedEndpoint =
-      endpoint.trim() || AI_PROVIDER_PRESETS[provider].defaultEndpoint;
-    const trimmedModel =
-      model.trim() || AI_PROVIDER_PRESETS[provider].defaultModel;
+    const trimmedEndpoint = endpoint.trim() || preset.defaultEndpoint;
+    const trimmedModel = model.trim() || preset.defaultModel;
+
+    const shouldSaveAi = preset.requiresKey
+      ? Boolean(trimmedKey)
+      : Boolean(trimmedEndpoint);
 
     updateProfile({
       displayName,
       avatarDataUrl,
-      aiProvider: trimmedKey
+      theme,
+      fontSize,
+      fontFamily,
+      readingMeasure,
+      aiProvider: shouldSaveAi
         ? {
             provider,
             endpoint: trimmedEndpoint,
@@ -171,19 +228,75 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     setStatus('Settings saved to local storage.');
   };
 
-  const handleExport = () => {
-    const json = exportJson();
-    const blob = new Blob([json], { type: 'application/json' });
+  const downloadBlob = (blob: Blob, filename: string) => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `lax-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    link.download = filename;
     link.click();
     URL.revokeObjectURL(url);
-    setStatus('Exported local database backup.');
   };
 
-  const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleExportZip = () => {
+    const bytes = exportZipBytes();
+    const buffer = new ArrayBuffer(bytes.byteLength);
+    new Uint8Array(buffer).set(bytes);
+    downloadBlob(
+      new Blob([buffer], { type: 'application/zip' }),
+      `lax-markdown-workspace-${new Date().toISOString().slice(0, 10)}.zip`,
+    );
+    setStatus('Exported Markdown + YAML workspace (.zip).');
+  };
+
+  const handleImportZip = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const res = importZipBytes(buf);
+      setStatus(`Imported ${res.importedNotes} Markdown note(s) from ZIP.`);
+      setErrorMsg(null);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to import ZIP archive.',
+      );
+    }
+  };
+
+  const handleImportMarkdownFiles = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (files.length === 0) return;
+    try {
+      const loaded = await Promise.all(
+        files.map(async (f) => ({ name: f.name, content: await f.text() })),
+      );
+      const res = importMarkdownFiles(loaded);
+      setStatus(`Imported ${res.importedNotes} .md file(s).`);
+      setErrorMsg(null);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to import Markdown files.',
+      );
+    }
+  };
+
+  const handleExportJson = () => {
+    const json = exportJson();
+    downloadBlob(
+      new Blob([json], { type: 'application/json' }),
+      `lax-backup-${new Date().toISOString().slice(0, 10)}.json`,
+    );
+    setStatus('Exported local database JSON backup.');
+  };
+
+  const handleImportJson = (
+    e: React.ChangeEvent<HTMLInputElement>,
+    merge: boolean,
+  ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
@@ -191,8 +304,12 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     reader.onload = () => {
       try {
         if (typeof reader.result === 'string') {
-          importJson(reader.result);
-          setStatus('Imported backup successfully.');
+          importJson(reader.result, merge);
+          setStatus(
+            merge
+              ? 'Merged incoming backup using conflict-free revisions.'
+              : 'Imported backup successfully.',
+          );
           setErrorMsg(null);
         }
       } catch (err) {
@@ -202,6 +319,23 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
       }
     };
     reader.readAsText(file);
+  };
+
+  const handleEnableVault = async () => {
+    setErrorMsg(null);
+    try {
+      await enableVaultLock(vaultPin, encryptAtRest);
+      setVaultPin('');
+      setStatus(
+        encryptAtRest
+          ? 'Vault Lock & AES-256-GCM encryption enabled.'
+          : 'Vault Lock enabled.',
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Could not enable Vault Lock.',
+      );
+    }
   };
 
   const handleReset = () => {
@@ -221,6 +355,8 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     setStatus('Local database cleared.');
     setErrorMsg(null);
   };
+
+  const preset = AI_PROVIDER_PRESETS[provider];
 
   return (
     <div
@@ -245,7 +381,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 
       <form
         onSubmit={handleSave}
-        className="flex-1 overflow-y-auto hide-scrollbar px-6 py-5 space-y-6 pb-16"
+        className="flex-1 overflow-y-auto hide-scrollbar px-6 py-5 space-y-6 pb-20"
       >
         {status && (
           <div className="glass-pill rounded-2xl px-4 py-3 text-xs text-emerald-200 border-emerald-400/30 bg-emerald-500/10">
@@ -259,6 +395,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           </div>
         )}
 
+        {/* Profile */}
         <section className="space-y-3">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
             Profile
@@ -334,10 +471,79 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           </div>
         </section>
 
-        <section className="space-y-3">
+        {/* Appearance & Typography */}
+        <section className="space-y-3 pt-2 border-t border-white/5">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+            Appearance & Typography
+          </h3>
+          <div className="grid grid-cols-3 gap-2">
+            {(['dark', 'light', 'system'] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTheme(t)}
+                className={`py-2 rounded-2xl text-xs capitalize border ${
+                  theme === t
+                    ? 'bg-white text-black font-semibold border-transparent'
+                    : 'glass-pill text-zinc-300'
+                }`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <select
+              aria-label="Font family"
+              value={fontFamily}
+              onChange={(e) => setFontFamily(e.target.value as FontFamilyOption)}
+              className="glass-pill rounded-2xl px-3.5 py-2.5 text-xs text-white bg-zinc-950"
+            >
+              <option value="sans">Sans (Jakarta)</option>
+              <option value="serif">Serif (Editorial)</option>
+              <option value="mono">Monospace</option>
+            </select>
+            <select
+              aria-label="Font size"
+              value={fontSize}
+              onChange={(e) => setFontSize(e.target.value as FontSizeOption)}
+              className="glass-pill rounded-2xl px-3.5 py-2.5 text-xs text-white bg-zinc-950"
+            >
+              <option value="sm">Small Text</option>
+              <option value="md">Medium Text</option>
+              <option value="lg">Large Text</option>
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            {(
+              [
+                { id: 'comfortable', label: 'Measure: 68ch' },
+                { id: 'wide', label: 'Measure: Full' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setReadingMeasure(opt.id)}
+                className={`py-2 rounded-2xl text-xs border ${
+                  readingMeasure === opt.id
+                    ? 'bg-white text-black font-semibold border-transparent'
+                    : 'glass-pill text-zinc-300'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* AI Provider */}
+        <section className="space-y-3 pt-2 border-t border-white/5">
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-              AI Provider
+              AI Provider (BYOK / Local)
             </h3>
             <span className="text-[11px] text-zinc-500">
               Keys stay in local storage
@@ -347,7 +553,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           <div
             role="radiogroup"
             aria-label="AI Provider"
-            className="grid grid-cols-4 gap-2"
+            className="grid grid-cols-3 gap-2"
           >
             {PROVIDER_ORDER.map((id) => {
               const active = provider === id;
@@ -370,28 +576,41 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             })}
           </div>
 
-          <div className="relative">
+          {preset.requiresKey && (
+            <div className="relative">
+              <input
+                type={showApiKey ? 'text' : 'password'}
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder={`${preset.name} API key`}
+                aria-label="AI API key"
+                className="w-full glass-pill rounded-2xl pl-4 pr-11 py-3 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-white/30"
+              />
+              <button
+                type="button"
+                onClick={() => setShowApiKey((v) => !v)}
+                aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white p-1"
+              >
+                {showApiKey ? (
+                  <EyeOff className="w-4 h-4" />
+                ) : (
+                  <Eye className="w-4 h-4" />
+                )}
+              </button>
+            </div>
+          )}
+
+          {(provider === 'custom' || provider === 'ollama') && (
             <input
-              type={showApiKey ? 'text' : 'password'}
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder={`${AI_PROVIDER_PRESETS[provider].name} API key`}
-              aria-label="AI API key"
-              className="w-full glass-pill rounded-2xl pl-4 pr-11 py-3 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-white/30"
+              type="url"
+              value={endpoint}
+              onChange={(e) => setEndpoint(e.target.value)}
+              placeholder="Endpoint URL (e.g. http://localhost:11434/v1)"
+              aria-label="Endpoint URL"
+              className="w-full glass-pill rounded-2xl px-4 py-3 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-white/30"
             />
-            <button
-              type="button"
-              onClick={() => setShowApiKey((v) => !v)}
-              aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white p-1"
-            >
-              {showApiKey ? (
-                <EyeOff className="w-4 h-4" />
-              ) : (
-                <Eye className="w-4 h-4" />
-              )}
-            </button>
-          </div>
+          )}
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
@@ -438,17 +657,6 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
               className="w-full glass-pill rounded-2xl px-4 py-3 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-white/30"
             />
           </div>
-
-          {provider === 'custom' && (
-            <input
-              type="url"
-              value={endpoint}
-              onChange={(e) => setEndpoint(e.target.value)}
-              placeholder="OpenAI-compatible base URL (e.g. https://openrouter.ai/api/v1)"
-              aria-label="Custom endpoint URL"
-              className="w-full glass-pill rounded-2xl px-4 py-3 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-white/30"
-            />
-          )}
         </section>
 
         <button
@@ -458,39 +666,163 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           Save Settings
         </button>
 
+        {/* Privacy & Encryption */}
         <section className="space-y-3 pt-2 border-t border-white/5">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-            Local Storage Database
+            Vault Privacy & Encryption (AES-256-GCM)
+          </h3>
+          {db.profile.vaultSecurity?.enabled ? (
+            <div className="glass-pill rounded-2xl p-4 space-y-3">
+              <div className="flex items-center gap-2 text-xs text-emerald-300">
+                <ShieldCheck className="w-4 h-4" />
+                Vault Lock active
+                {db.profile.vaultSecurity.encryptAtRest
+                  ? ' (Encrypted at rest)'
+                  : ''}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    lockVault();
+                    onClose();
+                  }}
+                  className="py-2.5 glass-pill rounded-2xl text-xs font-medium text-white flex items-center justify-center gap-1.5"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  Lock Now
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    disableVaultLock();
+                    setStatus('Vault Lock disabled.');
+                  }}
+                  className="py-2.5 glass-pill rounded-2xl text-xs font-medium text-red-300"
+                >
+                  Disable Lock
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="glass-pill rounded-2xl p-4 space-y-3">
+              <input
+                type="password"
+                value={vaultPin}
+                onChange={(e) => setVaultPin(e.target.value)}
+                placeholder="Set passphrase / PIN (min 4 chars)..."
+                className="w-full glass-pill rounded-2xl px-3.5 py-2.5 text-xs text-white"
+              />
+              <label className="flex items-center gap-2 text-[11px] text-zinc-300">
+                <input
+                  type="checkbox"
+                  checked={encryptAtRest}
+                  onChange={(e) => setEncryptAtRest(e.target.checked)}
+                />
+                Encrypt stored database with AES-256-GCM (E2EE at rest)
+              </label>
+              <button
+                type="button"
+                onClick={() => void handleEnableVault()}
+                disabled={vaultPin.trim().length < 4}
+                className="w-full py-2.5 rounded-full nav-pill-purple text-white text-xs font-semibold disabled:opacity-40"
+              >
+                Enable Vault Lock
+              </button>
+            </div>
+          )}
+        </section>
+
+        {/* Zero Lock-In Export & Import */}
+        <section className="space-y-3 pt-2 border-t border-white/5">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+            Portable Markdown & Local Database
           </h3>
           <div className="glass-pill rounded-2xl p-4 text-xs text-zinc-400 flex justify-between">
-            <span>Notes: {db.notes.length}</span>
-            <span>Folders: {db.folders.length}</span>
-            <span>Podcasts: {db.podcasts.length}</span>
+            <span>Notes: {activeNotes.length}</span>
+            <span>Folders: {activeFolders.length}</span>
+            <span>Files: {db.attachments?.length ?? 0}</span>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
-              onClick={handleExport}
+              onClick={handleExportZip}
+              className="flex items-center justify-center gap-2 py-3 nav-pill-purple rounded-2xl text-xs font-semibold text-white"
+            >
+              <Archive className="w-4 h-4" />
+              Export .ZIP (.md)
+            </button>
+            <button
+              type="button"
+              onClick={() => zipImportInputRef.current?.click()}
               className="flex items-center justify-center gap-2 py-3 glass-pill rounded-2xl text-xs font-medium text-white"
             >
-              <Download className="w-4 h-4" />
-              Export JSON
+              <FileUp className="w-4 h-4" />
+              Import .ZIP
+            </button>
+            <input
+              ref={zipImportInputRef}
+              type="file"
+              accept=".zip,application/zip"
+              onChange={(e) => void handleImportZip(e)}
+              className="sr-only"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => mdImportInputRef.current?.click()}
+            className="w-full flex items-center justify-center gap-2 py-2.5 glass-pill rounded-2xl text-xs font-medium text-white"
+          >
+            <Upload className="w-4 h-4" />
+            Import Markdown (.md) Files
+          </button>
+          <input
+            ref={mdImportInputRef}
+            type="file"
+            multiple
+            accept=".md,text/markdown,text/plain"
+            onChange={(e) => void handleImportMarkdownFiles(e)}
+            className="sr-only"
+          />
+
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="flex items-center justify-center gap-1.5 py-2.5 glass-pill rounded-2xl text-[11px] font-medium text-white"
+            >
+              <Download className="w-3.5 h-3.5" />
+              JSON
             </button>
             <button
               type="button"
               onClick={() => backupInputRef.current?.click()}
-              className="flex items-center justify-center gap-2 py-3 glass-pill rounded-2xl text-xs font-medium text-white"
+              className="flex items-center justify-center gap-1.5 py-2.5 glass-pill rounded-2xl text-[11px] font-medium text-white"
             >
-              <Upload className="w-4 h-4" />
-              Import JSON
+              <Upload className="w-3.5 h-3.5" />
+              Restore
+            </button>
+            <button
+              type="button"
+              onClick={() => mergeInputRef.current?.click()}
+              className="flex items-center justify-center gap-1.5 py-2.5 glass-pill rounded-2xl text-[11px] font-medium text-white"
+            >
+              Merge Sync
             </button>
             <input
               ref={backupInputRef}
               type="file"
               accept="application/json"
-              aria-label="Import backup JSON"
-              onChange={handleImport}
+              onChange={(e) => handleImportJson(e, false)}
+              className="sr-only"
+            />
+            <input
+              ref={mergeInputRef}
+              type="file"
+              accept="application/json"
+              onChange={(e) => handleImportJson(e, true)}
               className="sr-only"
             />
           </div>

@@ -10,6 +10,7 @@ export interface AiProviderPreset {
   name: string;
   defaultEndpoint: string;
   defaultModel: string;
+  requiresKey: boolean;
   models: AiModelOption[];
 }
 
@@ -19,6 +20,7 @@ export const AI_PROVIDER_PRESETS: Record<AiProviderId, AiProviderPreset> = {
     name: 'OpenAI',
     defaultEndpoint: 'https://api.openai.com/v1',
     defaultModel: 'gpt-5-mini',
+    requiresKey: true,
     models: [
       { id: 'gpt-5.2', label: 'GPT-5.2' },
       { id: 'gpt-5.1', label: 'GPT-5.1' },
@@ -28,11 +30,24 @@ export const AI_PROVIDER_PRESETS: Record<AiProviderId, AiProviderPreset> = {
       { id: 'gpt-4.1-mini', label: 'GPT-4.1 Mini' },
     ],
   },
+  anthropic: {
+    id: 'anthropic',
+    name: 'Anthropic',
+    defaultEndpoint: 'https://api.anthropic.com/v1',
+    defaultModel: 'claude-4.5-sonnet',
+    requiresKey: true,
+    models: [
+      { id: 'claude-4.5-sonnet', label: 'Claude 4.5 Sonnet' },
+      { id: 'claude-4.5-opus', label: 'Claude 4.5 Opus' },
+      { id: 'claude-4.5-haiku', label: 'Claude 4.5 Haiku' },
+    ],
+  },
   grok: {
     id: 'grok',
     name: 'Grok (xAI)',
     defaultEndpoint: 'https://api.x.ai/v1',
     defaultModel: 'grok-4.7',
+    requiresKey: true,
     models: [
       { id: 'grok-4.7', label: 'Grok 4.7' },
       { id: 'grok-4.6', label: 'Grok 4.6' },
@@ -46,6 +61,7 @@ export const AI_PROVIDER_PRESETS: Record<AiProviderId, AiProviderPreset> = {
     name: 'Gemini',
     defaultEndpoint: 'https://generativelanguage.googleapis.com/v1beta',
     defaultModel: 'gemini-4-hydrogen',
+    requiresKey: true,
     models: [
       { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
       { id: 'gemini-4-argon', label: 'Gemini 4 Argon' },
@@ -56,11 +72,25 @@ export const AI_PROVIDER_PRESETS: Record<AiProviderId, AiProviderPreset> = {
       { id: 'gemini-3.1-pro', label: 'Gemini 3.1 Pro' },
     ],
   },
+  ollama: {
+    id: 'ollama',
+    name: 'Ollama / Local',
+    defaultEndpoint: 'http://localhost:11434/v1',
+    defaultModel: 'llama3.3',
+    requiresKey: false,
+    models: [
+      { id: 'llama3.3', label: 'Llama 3.3 (Local)' },
+      { id: 'qwen2.5:14b', label: 'Qwen 2.5 14B (Local)' },
+      { id: 'mistral', label: 'Mistral (Local)' },
+      { id: 'deepseek-r1', label: 'DeepSeek R1 (Local)' },
+    ],
+  },
   custom: {
     id: 'custom',
     name: 'Custom',
     defaultEndpoint: '',
     defaultModel: '',
+    requiresKey: true,
     models: [],
   },
 };
@@ -68,7 +98,7 @@ export const AI_PROVIDER_PRESETS: Record<AiProviderId, AiProviderPreset> = {
 export class AiNotConfiguredError extends Error {
   constructor() {
     super(
-      'No AI provider configured. Choose OpenAI, Grok, or Gemini and add your API key in Settings.',
+      'No AI provider configured. Choose OpenAI, Anthropic, Grok, Gemini, or local Ollama in Settings.',
     );
     this.name = 'AiNotConfiguredError';
   }
@@ -81,8 +111,12 @@ export function resolveProviderId(
     return config.provider;
   }
   const ep = config?.endpoint?.toLowerCase() ?? '';
+  if (ep.includes('anthropic.com')) return 'anthropic';
   if (ep.includes('x.ai')) return 'grok';
   if (ep.includes('generativelanguage.googleapis.com')) return 'gemini';
+  if (ep.includes('localhost:11434') || ep.includes('127.0.0.1:11434')) {
+    return 'ollama';
+  }
   if (ep.includes('openai.com')) return 'openai';
   return 'custom';
 }
@@ -90,10 +124,11 @@ export function resolveProviderId(
 export function isAiConfigured(
   config: Partial<AiProviderConfig> | null | undefined,
 ): config is AiProviderConfig {
-  if (!config || !config.apiKey?.trim()) return false;
+  if (!config) return false;
   const provider = resolveProviderId(config);
-  const endpoint =
-    config.endpoint?.trim() || AI_PROVIDER_PRESETS[provider].defaultEndpoint;
+  const preset = AI_PROVIDER_PRESETS[provider];
+  if (preset.requiresKey && !config.apiKey?.trim()) return false;
+  const endpoint = config.endpoint?.trim() || preset.defaultEndpoint;
   return Boolean(endpoint);
 }
 
@@ -104,10 +139,13 @@ function buildNotesContext(notes: NoteRecord[]): string {
   return notes
     .map(
       (n, i) =>
-        `[${i + 1}] ${n.title}${n.category ? ` (${n.category})` : ''}\n${n.content}`,
+        `[${i + 1}] Title: [[${n.title}]]${n.category ? ` (${n.category})` : ''}\n${n.content}`,
     )
     .join('\n\n---\n\n');
 }
+
+const SYSTEM_INSTRUCTION =
+  'You are Lax AI, a local-first personal notes assistant. Answer strictly from the provided Notes Context when referencing the user\'s notes, and ALWAYS cite referenced notes inline using exact [[Note Title]] wikilinks.';
 
 async function callGeminiGenerateContent(params: {
   endpoint: string;
@@ -117,7 +155,8 @@ async function callGeminiGenerateContent(params: {
   noteContext: string;
 }): Promise<string> {
   const base = params.endpoint.trim().replace(/\/+$/, '');
-  const modelId = params.model.trim() || AI_PROVIDER_PRESETS.gemini.defaultModel;
+  const modelId =
+    params.model.trim() || AI_PROVIDER_PRESETS.gemini.defaultModel;
   const cleanModel = modelId.replace(/^models\//, '');
   const url = `${base}/models/${encodeURIComponent(cleanModel)}:generateContent`;
 
@@ -129,11 +168,7 @@ async function callGeminiGenerateContent(params: {
     },
     body: JSON.stringify({
       systemInstruction: {
-        parts: [
-          {
-            text: 'You are Lax AI, a concise personal notes assistant. Answer using the user notes context below when relevant.',
-          },
-        ],
+        parts: [{ text: SYSTEM_INSTRUCTION }],
       },
       contents: [
         {
@@ -172,6 +207,60 @@ async function callGeminiGenerateContent(params: {
   return reply;
 }
 
+async function callAnthropicMessages(params: {
+  endpoint: string;
+  apiKey: string;
+  model: string;
+  prompt: string;
+  noteContext: string;
+}): Promise<string> {
+  const base = params.endpoint.trim().replace(/\/+$/, '');
+  const url = base.endsWith('/messages') ? base : `${base}/messages`;
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': params.apiKey.trim(),
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true',
+    },
+    body: JSON.stringify({
+      model: params.model.trim() || AI_PROVIDER_PRESETS.anthropic.defaultModel,
+      max_tokens: 1536,
+      system: SYSTEM_INSTRUCTION,
+      messages: [
+        {
+          role: 'user',
+          content: `Notes Context:\n${params.noteContext}\n\nRequest:\n${params.prompt}`,
+        },
+      ],
+    }),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text().catch(() => '');
+    throw new Error(
+      `Anthropic request failed (${response.status}): ${errorText || response.statusText}`,
+    );
+  }
+
+  const payload = (await response.json()) as {
+    content?: Array<{ type?: string; text?: string }>;
+  };
+
+  const reply = payload.content
+    ?.filter((block) => block.type === 'text')
+    .map((block) => block.text ?? '')
+    .join('')
+    .trim();
+
+  if (!reply) {
+    throw new Error('Anthropic returned an empty response.');
+  }
+  return reply;
+}
+
 async function callOpenAiCompatibleChat(params: {
   providerLabel: string;
   endpoint: string;
@@ -185,20 +274,20 @@ async function callOpenAiCompatibleChat(params: {
     ? trimmedEndpoint
     : `${trimmedEndpoint}/chat/completions`;
 
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (params.apiKey.trim()) {
+    headers.Authorization = `Bearer ${params.apiKey.trim()}`;
+  }
+
   const response = await fetch(url, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${params.apiKey.trim()}`,
-    },
+    headers,
     body: JSON.stringify({
       model: params.model.trim(),
       messages: [
-        {
-          role: 'system',
-          content:
-            'You are Lax AI, a concise personal notes assistant. Answer using the user notes context below when relevant.',
-        },
+        { role: 'system', content: SYSTEM_INSTRUCTION },
         {
           role: 'user',
           content: `Notes Context:\n${params.noteContext}\n\nRequest:\n${params.prompt}`,
@@ -251,6 +340,16 @@ export async function askLaxAi(params: {
     });
   }
 
+  if (provider === 'anthropic') {
+    return callAnthropicMessages({
+      endpoint,
+      apiKey: config.apiKey,
+      model,
+      prompt,
+      noteContext,
+    });
+  }
+
   return callOpenAiCompatibleChat({
     providerLabel: preset.name,
     endpoint,
@@ -266,12 +365,12 @@ export async function fetchAvailableModels(params: {
   endpoint: string;
   apiKey: string;
 }): Promise<AiModelOption[]> {
+  const preset = AI_PROVIDER_PRESETS[params.provider];
   const apiKey = params.apiKey.trim();
-  if (!apiKey) {
+  if (preset.requiresKey && !apiKey) {
     throw new Error('Enter your API key first to fetch live models.');
   }
 
-  const preset = AI_PROVIDER_PRESETS[params.provider];
   const base = (params.endpoint.trim() || preset.defaultEndpoint).replace(
     /\/+$/,
     '',
@@ -282,9 +381,7 @@ export async function fetchAvailableModels(params: {
 
   if (params.provider === 'gemini') {
     const response = await fetch(`${base}/models`, {
-      headers: {
-        'x-goog-api-key': apiKey,
-      },
+      headers: { 'x-goog-api-key': apiKey },
     });
     if (!response.ok) {
       const text = await response.text().catch(() => '');
@@ -315,15 +412,40 @@ export async function fetchAvailableModels(params: {
     return models.length > 0 ? models : preset.models;
   }
 
+  if (params.provider === 'anthropic') {
+    const response = await fetch(`${base}/models`, {
+      headers: {
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true',
+      },
+    });
+    if (!response.ok) {
+      const text = await response.text().catch(() => '');
+      throw new Error(
+        `Failed to fetch Anthropic models (${response.status}): ${text || response.statusText}`,
+      );
+    }
+    const data = (await response.json()) as {
+      data?: Array<{ id?: string; display_name?: string }>;
+    };
+    const models = (data.data ?? [])
+      .filter((m) => m.id)
+      .map((m) => ({
+        id: m.id!,
+        label: m.display_name ? `${m.display_name} (${m.id})` : m.id!,
+      }));
+    return models.length > 0 ? models : preset.models;
+  }
+
   const modelsUrl = base.endsWith('/chat/completions')
     ? base.replace(/\/chat\/completions$/, '/models')
     : `${base}/models`;
 
-  const response = await fetch(modelsUrl, {
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-    },
-  });
+  const headers: Record<string, string> = {};
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+  const response = await fetch(modelsUrl, { headers });
   if (!response.ok) {
     const text = await response.text().catch(() => '');
     throw new Error(
@@ -360,7 +482,7 @@ export function compileNotesIntoOutline(notes: NoteRecord[]): {
       : `Combined Notes (${notes.length})`;
   const content = notes
     .map((n) => {
-      const header = `## ${n.title}${n.category ? ` [${n.category}]` : ''}`;
+      const header = `## [[${n.title}]]${n.category ? ` [${n.category}]` : ''}`;
       return `${header}\n${n.content || '(Empty note)'}`;
     })
     .join('\n\n');

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createLaxDb, LaxStorageQuotaError } from './laxDb';
 import { LAX_DB_STORAGE_KEY } from './schema';
+import { mergeDatabases } from '../storage/syncMerge';
+import {
+  decryptPayload,
+  deriveKeyFromPassphrase,
+  encryptPayload,
+  generateSaltBase64,
+} from '../storage/crypto';
 
 function createMemoryStorage(initial: Record<string, string> = {}): Storage {
   const store = new Map<string, string>(Object.entries(initial));
@@ -117,5 +124,35 @@ describe('laxDb', () => {
     expect(() => db.foldersRepo.create({ name: 'Overflow' })).toThrow(
       LaxStorageQuotaError,
     );
+  });
+
+  it('tracks revision history, daily notes, deterministic merge, and AES-GCM crypto', async () => {
+    const db = createLaxDb(createMemoryStorage());
+    const daily = db.notesRepo.getOrCreateDailyNote('2026-12-05');
+    expect(daily.title).toBe('2026-12-05');
+    expect(db.notesRepo.getOrCreateDailyNote('2026-12-05').id).toBe(daily.id);
+
+    db.notesRepo.update(daily.id, { content: 'Updated daily content' });
+    const revisions = db.revisionsRepo.listForNote(daily.id);
+    expect(revisions.length).toBeGreaterThanOrEqual(2);
+
+    const merged = mergeDatabases(db.read(), {
+      ...db.read(),
+      notes: [
+        ...db.read().notes.map((n) => ({
+          ...n,
+          revision: 99,
+          content: 'Remote newer edit',
+          updatedAt: '2026-12-06T00:00:00.000Z',
+        })),
+      ],
+    });
+    expect(merged.notes[0].content).toBe('Remote newer edit');
+
+    const salt = generateSaltBase64();
+    const key = await deriveKeyFromPassphrase('secret-pin', salt);
+    const encrypted = await encryptPayload('Sensitive Note', key);
+    const decrypted = await decryptPayload(encrypted, key);
+    expect(decrypted).toBe('Sensitive Note');
   });
 });

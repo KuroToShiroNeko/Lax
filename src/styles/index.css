@@ -2,6 +2,7 @@
 @import '@fontsource/plus-jakarta-sans/500.css';
 @import '@fontsource/plus-jakarta-sans/600.css';
 @import '@fontsource/plus-jakarta-sans/700.css';
+@import 'katex/dist/katex.min.css';
 
 @tailwind base;
 @tailwind components;
@@ -18,6 +19,68 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
+}
+
+/* Light theme override while preserving pure black dark mode default */
+html[data-theme='light'],
+html[data-theme='light'] body,
+html[data-theme='light'] #root {
+  background-color: #f4f4f6;
+  color: #111111;
+}
+
+html[data-theme='light'] .bg-\[\#000000\],
+html[data-theme='light'] .bg-black {
+  background-color: #f4f4f6 !important;
+  color: #111111 !important;
+}
+
+html[data-theme='light'] .text-white {
+  color: #111111 !important;
+}
+
+html[data-theme='light'] .text-zinc-200,
+html[data-theme='light'] .text-zinc-300 {
+  color: #27272a !important;
+}
+
+html[data-theme='light'] .text-zinc-400,
+html[data-theme='light'] .text-zinc-500 {
+  color: #52525b !important;
+}
+
+html[data-theme='light'] .glass-folder,
+html[data-theme='light'] .glass-pill {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: rgba(0, 0, 0, 0.08);
+  color: #111111;
+}
+
+html[data-theme='light'] .bg-zinc-950,
+html[data-theme='light'] .bg-zinc-950\/95,
+html[data-theme='light'] .bg-zinc-900 {
+  background-color: #ffffff !important;
+  color: #111111 !important;
+}
+
+html[data-font-family='serif'] body {
+  font-family: Georgia, Cambria, 'Times New Roman', serif;
+}
+
+html[data-font-family='mono'] body {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+html[data-font-size='sm'] {
+  font-size: 14px;
+}
+
+html[data-font-size='md'] {
+  font-size: 16px;
+}
+
+html[data-font-size='lg'] {
+  font-size: 18px;
 }
 
 .glass-folder {
@@ -56,9 +119,9 @@
 }
 
 .safe-pt {
-  padding-top: max(1.25rem, env(safe-area-inset-top));
+  padding-top: max(1rem, env(safe-area-inset-top));
 }
 
 .safe-pb {
-  padding-bottom: max(2rem, env(safe-area-inset-bottom));
+  padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
 }
