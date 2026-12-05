@@ -1,7 +1,7 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import type { ParsedTaskItem } from '../markdown/parsers';
 import type { NoteRecord } from '../types/lax';
-import { formatShortDate } from '../utils/time';
+import { formatShortDate, getLocalIsoDate } from '../utils/time';
 
 export interface WidgetLaunchAction {
   route: 'quick_capture' | 'note' | 'tasks' | 'daily';
@@ -87,7 +87,7 @@ export function buildWidgetSnapshot(params: {
   vaultLocked: boolean;
   todayIso?: string;
 }): WidgetSnapshotPayload {
-  const todayIso = params.todayIso ?? new Date().toISOString().slice(0, 10);
+  const todayIso = params.todayIso ?? getLocalIsoDate();
   if (params.vaultLocked) {
     return {
       vaultLocked: true,

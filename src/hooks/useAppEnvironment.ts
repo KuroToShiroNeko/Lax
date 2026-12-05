@@ -35,26 +35,43 @@ export function useAppEnvironment({
   onEscapeTopModal,
 }: UseAppEnvironmentOptions) {
   useEffect(() => {
-    const resolvedTheme =
-      theme === 'system'
-        ? window.matchMedia?.('(prefers-color-scheme: light)').matches
-          ? 'light'
-          : 'dark'
-        : theme;
+    const applyEnvironment = () => {
+      const resolvedTheme =
+        theme === 'system'
+          ? window.matchMedia?.('(prefers-color-scheme: light)').matches
+            ? 'light'
+            : 'dark'
+          : theme;
 
-    document.documentElement.dataset.theme = resolvedTheme;
-    document.documentElement.dataset.fontSize = fontSize;
-    document.documentElement.dataset.fontFamily = fontFamily;
+      document.documentElement.dataset.theme = resolvedTheme;
+      document.documentElement.dataset.fontSize = fontSize;
+      document.documentElement.dataset.fontFamily = fontFamily;
 
-    if (Capacitor.isNativePlatform()) {
-      StatusBar.setOverlaysWebView({ overlay: false }).catch(() => undefined);
-      StatusBar.setStyle({
-        style: resolvedTheme === 'light' ? Style.Light : Style.Dark,
-      }).catch(() => undefined);
-      StatusBar.setBackgroundColor({
-        color: resolvedTheme === 'light' ? '#f4f4f6' : '#000000',
-      }).catch(() => undefined);
+      if (Capacitor.isNativePlatform()) {
+        StatusBar.setOverlaysWebView({ overlay: false }).catch(() => undefined);
+        StatusBar.setStyle({
+          style: resolvedTheme === 'light' ? Style.Light : Style.Dark,
+        }).catch(() => undefined);
+        StatusBar.setBackgroundColor({
+          color: resolvedTheme === 'light' ? '#f4f4f6' : '#000000',
+        }).catch(() => undefined);
+      }
+    };
+
+    applyEnvironment();
+
+    if (theme !== 'system' || !window.matchMedia) {
+      return;
     }
+
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: light)');
+    const handleChange = () => applyEnvironment();
+    if (typeof mediaQuery.addEventListener === 'function') {
+      mediaQuery.addEventListener('change', handleChange);
+      return () => mediaQuery.removeEventListener('change', handleChange);
+    }
+    mediaQuery.addListener?.(handleChange);
+    return () => mediaQuery.removeListener?.(handleChange);
   }, [theme, fontSize, fontFamily]);
 
   useEffect(() => {

@@ -15,12 +15,16 @@ function sanitizeFilename(input: string): string {
 
 function base64ToBytes(b64: string): Uint8Array {
   const pure = b64.includes(',') ? b64.split(',')[1] : b64;
-  const bin = atob(pure);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) {
-    out[i] = bin.charCodeAt(i);
+  try {
+    const bin = atob(pure);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) {
+      out[i] = bin.charCodeAt(i);
+    }
+    return out;
+  } catch {
+    throw new Error('Corrupted base64 attachment payload.');
   }
-  return out;
 }
 
 function bytesToBase64(bytes: Uint8Array, mimeType: string): string {
@@ -103,7 +107,12 @@ export interface ImportedWorkspaceResult {
 }
 
 export function importWorkspaceFromZip(zipBytes: Uint8Array): ImportedWorkspaceResult {
-  const entries = unzipSync(zipBytes);
+  let entries: Record<string, Uint8Array>;
+  try {
+    entries = unzipSync(zipBytes);
+  } catch {
+    throw new Error('Invalid or corrupted ZIP archive.');
+  }
   const folderNames = new Set<string>();
   const notes: ImportedWorkspaceResult['notes'] = [];
   const attachments: ImportedWorkspaceResult['attachments'] = [];

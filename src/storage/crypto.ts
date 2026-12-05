@@ -56,14 +56,40 @@ export async function deriveKeyFromPassphrase(
   );
 }
 
+function constantTimeEqual(a: string, b: string): boolean {
+  const maxLen = Math.max(a.length, b.length);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < maxLen; i += 1) {
+    const codeA = i < a.length ? a.charCodeAt(i) : 0;
+    const codeB = i < b.length ? b.charCodeAt(i) : 0;
+    diff |= codeA ^ codeB;
+  }
+  return diff === 0;
+}
+
 export async function hashPassphraseVerifier(
   passphrase: string,
   saltBase64: string,
 ): Promise<string> {
   const encoder = new TextEncoder();
-  const payload = encoder.encode(`lax-vault-v1:${saltBase64}:${passphrase}`);
-  const digest = await crypto.subtle.digest('SHA-256', payload);
-  return toBase64(new Uint8Array(digest));
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(passphrase),
+    'PBKDF2',
+    false,
+    ['deriveBits'],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: toArrayBuffer(fromBase64(saltBase64)),
+      iterations: PBKDF2_ITERATIONS,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256,
+  );
+  return `v2:${toBase64(new Uint8Array(bits))}`;
 }
 
 export async function verifyPassphrase(
@@ -71,8 +97,16 @@ export async function verifyPassphrase(
   saltBase64: string,
   expectedHash: string,
 ): Promise<boolean> {
-  const actual = await hashPassphraseVerifier(passphrase, saltBase64);
-  return actual === expectedHash;
+  if (expectedHash.startsWith('v2:')) {
+    const actual = await hashPassphraseVerifier(passphrase, saltBase64);
+    return constantTimeEqual(actual, expectedHash);
+  }
+  // Legacy lax-vault-v1 single-pass SHA-256 fallback for existing vaults
+  const encoder = new TextEncoder();
+  const payload = encoder.encode(`lax-vault-v1:${saltBase64}:${passphrase}`);
+  const digest = await crypto.subtle.digest('SHA-256', payload);
+  const legacyActual = toBase64(new Uint8Array(digest));
+  return constantTimeEqual(legacyActual, expectedHash);
 }
 
 export interface EncryptedEnvelope {

@@ -60,7 +60,15 @@ export function startVoiceCapture(callbacks: {
     callbacks.onEnd?.();
   };
 
-  recognition.start();
+  try {
+    recognition.start();
+  } catch (err) {
+    callbacks.onError?.(
+      err instanceof Error ? err.message : 'Unable to start voice capture.',
+    );
+    callbacks.onEnd?.();
+    return () => {};
+  }
   return () => {
     try {
       recognition.stop();

@@ -13,6 +13,7 @@ import {
   Table2,
 } from 'lucide-react';
 import type { NoteRecord } from '../../types/lax';
+import { getLocalIsoDate } from '../../utils/time';
 
 export interface SlashCommandItem {
   id: string;
@@ -97,7 +98,7 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     id: 'date',
     label: "Today's Date",
     hint: 'YYYY-MM-DD',
-    insertText: new Date().toISOString().slice(0, 10),
+    insertText: getLocalIsoDate(),
     icon: FileText,
   },
 ];

@@ -12,6 +12,7 @@ import type {
   NoteRevisionRecord,
   UserProfile,
 } from '../../types/lax';
+import { getLocalIsoDate } from '../../utils/time';
 import { generateUlid } from '../../utils/ulid';
 import type { RepoRuntime } from './types';
 
@@ -219,9 +220,7 @@ export function createNotesRepo(rt: RepoRuntime) {
     getById(id: string): NoteRecord | null {
       return rt.read().notes.find((n) => n.id === id && !n.deletedAt) ?? null;
     },
-    getOrCreateDailyNote(
-      dateStr = new Date().toISOString().slice(0, 10),
-    ): NoteRecord {
+    getOrCreateDailyNote(dateStr = getLocalIsoDate()): NoteRecord {
       const existing = rt.read().notes.find(
         (n) =>
           !n.deletedAt &&

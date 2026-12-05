@@ -9,7 +9,7 @@ import type {
   NotePropertyValue,
   NoteRevisionRecord,
 } from '../../types/lax';
-import { formatDateTime } from '../../utils/time';
+import { formatDateTime, getLocalIsoDate } from '../../utils/time';
 
 export type InspectorTab = 'none' | 'properties' | 'links' | 'history' | 'ai';
 
@@ -63,7 +63,7 @@ export function NoteInspectorPanel({
         : newPropType === 'tags'
           ? []
           : newPropType === 'date'
-            ? new Date().toISOString().slice(0, 10)
+            ? getLocalIsoDate()
             : '';
     onChangeProperties(
       { ...properties, [key]: defaultVal },

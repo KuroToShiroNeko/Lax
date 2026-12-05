@@ -22,6 +22,7 @@ import { ShortcutsModal } from './components/modals/ShortcutsModal';
 import { VaultLockScreen } from './components/modals/VaultLockScreen';
 import { LaxOpeningSequence } from './components/intro/LaxOpeningSequence';
 import { downloadUint8Array } from './utils/download';
+import { getLocalIsoDate } from './utils/time';
 import {
   consumeWidgetLaunchAction,
   subscribeWidgetEvents,
@@ -205,9 +206,13 @@ function LaxWorkspace() {
     onToggleShortcuts: () => setShortcutsOpen((v) => !v),
     onEscapeTopModal: () => {
       if (commandPaletteOpen) setCommandPaletteOpen(false);
-      else if (quickCaptureOpen) setQuickCaptureOpen(false);
       else if (shortcutsOpen) setShortcutsOpen(false);
+      else if (quickCaptureOpen) setQuickCaptureOpen(false);
+      else if (folderModalOpen) setFolderModalOpen(false);
+      else if (notificationsOpen) setNotificationsOpen(false);
+      else if (settingsOpen) setSettingsOpen(false);
       else if (graphOpen) setGraphOpen(false);
+      else if (editorOpen) setEditorOpen(false);
     },
   });
 
@@ -282,7 +287,7 @@ function LaxWorkspace() {
   const handleExportZip = () => {
     downloadUint8Array(
       exportZipBytes(),
-      `lax-markdown-workspace-${new Date().toISOString().slice(0, 10)}.zip`,
+      `lax-markdown-workspace-${getLocalIsoDate()}.zip`,
     );
   };
 

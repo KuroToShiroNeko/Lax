@@ -1,4 +1,5 @@
 import type { NoteRecord } from '../types/lax';
+import { getLocalIsoDate } from '../utils/time';
 
 export interface ParsedWikilink {
   raw: string;
@@ -275,7 +276,7 @@ export function toggleTaskLineInContent(
   content: string,
   lineIndex: number,
   checked: boolean,
-  doneStamp = new Date().toISOString().slice(0, 10),
+  doneStamp = getLocalIsoDate(),
 ): string {
   const lines = content.split('\n');
   const line = lines[lineIndex];

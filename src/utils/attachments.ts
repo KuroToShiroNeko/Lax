@@ -1,6 +1,8 @@
 import type { AiProviderConfig, AttachmentRecord } from '../types/lax';
 import { askLaxAi, isAiConfigured } from '../services/aiService';
 
+const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024; // 15 MB per file to protect WebView memory
+
 function readAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -40,6 +42,11 @@ export async function ingestAttachmentFile(file: File): Promise<{
   dataBase64: string;
   extractedText: string;
 }> {
+  if (file.size > MAX_ATTACHMENT_BYTES) {
+    throw new Error(
+      `"${file.name}" exceeds the 15 MB per-attachment limit.`,
+    );
+  }
   const mimeType = file.type || 'application/octet-stream';
   const dataBase64 = await readAsDataUrl(file);
   let extractedText = file.name;

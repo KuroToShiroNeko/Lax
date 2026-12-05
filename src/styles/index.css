@@ -35,8 +35,36 @@ html[data-theme='light'] .bg-black {
   color: #111111 !important;
 }
 
+html[data-theme='light'] .bg-black\/95,
+html[data-theme='light'] .bg-black\/90 {
+  background-color: rgba(244, 244, 246, 0.96) !important;
+  color: #111111 !important;
+}
+
+html[data-theme='light'] .bg-black\/80 {
+  background-color: rgba(244, 244, 246, 0.88) !important;
+  color: #111111 !important;
+}
+
+html[data-theme='light'] .bg-\[\#1A1A1A\]\/80 {
+  background-color: rgba(255, 255, 255, 0.88) !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
+}
+
 html[data-theme='light'] .text-white {
   color: #111111 !important;
+}
+
+html[data-theme='light'] .nav-pill-purple {
+  color: #ffffff !important;
+}
+
+html[data-theme='light'] .lax-minimal-stage {
+  background-color: #000000 !important;
+}
+
+html[data-theme='light'] .lax-minimal-stage .text-white {
+  color: #ffffff !important;
 }
 
 html[data-theme='light'] .text-zinc-200,
@@ -45,22 +73,50 @@ html[data-theme='light'] .text-zinc-300 {
 }
 
 html[data-theme='light'] .text-zinc-400,
-html[data-theme='light'] .text-zinc-500 {
+html[data-theme='light'] .text-zinc-500,
+html[data-theme='light'] .text-zinc-600 {
   color: #52525b !important;
 }
 
 html[data-theme='light'] .glass-folder,
 html[data-theme='light'] .glass-pill {
-  background: rgba(255, 255, 255, 0.85);
-  border-color: rgba(0, 0, 0, 0.08);
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(0, 0, 0, 0.09);
   color: #111111;
 }
 
 html[data-theme='light'] .bg-zinc-950,
 html[data-theme='light'] .bg-zinc-950\/95,
+html[data-theme='light'] .bg-zinc-950\/90,
 html[data-theme='light'] .bg-zinc-900 {
   background-color: #ffffff !important;
   color: #111111 !important;
+}
+
+html[data-theme='light'] .bg-white\/5 {
+  background-color: rgba(0, 0, 0, 0.04) !important;
+}
+
+html[data-theme='light'] .bg-white\/10 {
+  background-color: rgba(0, 0, 0, 0.06) !important;
+}
+
+html[data-theme='light'] .bg-white\/15 {
+  background-color: rgba(0, 0, 0, 0.09) !important;
+}
+
+html[data-theme='light'] .border-white\/5 {
+  border-color: rgba(0, 0, 0, 0.06) !important;
+}
+
+html[data-theme='light'] .border-white\/10 {
+  border-color: rgba(0, 0, 0, 0.1) !important;
+}
+
+html[data-theme='light'] .border-white\/15,
+html[data-theme='light'] .border-white\/20,
+html[data-theme='light'] .border-white\/30 {
+  border-color: rgba(0, 0, 0, 0.16) !important;
 }
 
 html[data-font-family='serif'] body {

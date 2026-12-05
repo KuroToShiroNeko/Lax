@@ -23,6 +23,7 @@ export function QuickCaptureModal({
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [listening, setListening] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
   const stopVoiceRef = useRef<(() => void) | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -31,10 +32,12 @@ export function QuickCaptureModal({
       stopVoiceRef.current?.();
       stopVoiceRef.current = null;
       setListening(false);
+      setVoiceError(null);
       return;
     }
     setTitle('');
     setBody('');
+    setVoiceError(null);
     setTarget(initialMode === 'task' ? 'task' : 'note');
     if (initialMode === 'voice' && isVoiceCaptureSupported()) {
       setListening(true);
@@ -43,7 +46,10 @@ export function QuickCaptureModal({
           setBody((prev) => (prev ? `${prev} ${text}` : text));
         },
         onEnd: () => setListening(false),
-        onError: () => setListening(false),
+        onError: (msg) => {
+          setListening(false);
+          setVoiceError(msg);
+        },
       });
     }
     setTimeout(() => inputRef.current?.focus(), 20);
@@ -52,6 +58,7 @@ export function QuickCaptureModal({
   if (!open) return null;
 
   const handleVoiceToggle = () => {
+    setVoiceError(null);
     if (listening) {
       stopVoiceRef.current?.();
       stopVoiceRef.current = null;
@@ -64,7 +71,10 @@ export function QuickCaptureModal({
         setBody((prev) => (prev ? `${prev} ${text}` : text));
       },
       onEnd: () => setListening(false),
-      onError: () => setListening(false),
+      onError: (msg) => {
+        setListening(false);
+        setVoiceError(msg);
+      },
     });
   };
 
@@ -110,6 +120,12 @@ export function QuickCaptureModal({
         onSubmit={handleSubmit}
         className="w-full glass-folder rounded-[28px] p-5 bg-zinc-950/95 border border-white/15 shadow-2xl space-y-4"
       >
+        {voiceError && (
+          <p className="text-xs text-red-300 bg-red-500/10 border border-red-400/25 rounded-xl px-3 py-2">
+            {voiceError}
+          </p>
+        )}
+
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 nav-pill-orange rounded-full flex items-center justify-center">
@@ -213,6 +229,12 @@ export function QuickCaptureModal({
           }
           className="w-full glass-pill rounded-2xl px-4 py-3 text-sm text-white placeholder:text-zinc-500 resize-none focus:outline-none focus:border-white/30"
         />
+
+        {voiceError && (
+          <p className="text-xs text-red-300 bg-red-500/10 border border-red-400/25 rounded-xl px-3 py-2">
+            {voiceError}
+          </p>
+        )}
 
         <div className="flex items-center justify-between">
           <span className="text-[10px] text-zinc-500">

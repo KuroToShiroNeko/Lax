@@ -4,6 +4,7 @@ import { parseMarkdownBlocks, replaceLinesRange } from './blockParser';
 import { htmlToMarkdown } from '../markdown/parsers';
 import { ingestAttachmentFile } from '../utils/attachments';
 import { startVoiceCapture } from '../utils/voice';
+import { getLocalIsoDate } from '../utils/time';
 import { useEditorHistory } from './hooks/useEditorHistory';
 import {
   AutocompletePopup,
@@ -200,9 +201,11 @@ export function HybridMarkdownEditor({
   };
 
   const insertSlashCommand = (cmd: SlashCommandItem) => {
+    const resolvedText =
+      cmd.id === 'date' ? getLocalIsoDate() : cmd.insertText;
     applyReplacement(/(?:^|\n|\s)\/[a-z0-9-]*$/i, (m) => {
       const lead = m.startsWith('\n') ? '\n' : m.startsWith(' ') ? ' ' : '';
-      return `${lead}${cmd.insertText}`;
+      return `${lead}${resolvedText}`;
     });
   };
 

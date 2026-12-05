@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Archive, Download, FileUp, RotateCcw, Upload } from 'lucide-react';
 import { downloadBlob, downloadUint8Array } from '../../utils/download';
+import { getLocalIsoDate } from '../../utils/time';
 
 interface BackupExportPanelProps {
   notesCount: number;
@@ -42,7 +43,7 @@ export function BackupExportPanel({
   const handleExportZip = () => {
     downloadUint8Array(
       exportZipBytes(),
-      `lax-markdown-workspace-${new Date().toISOString().slice(0, 10)}.zip`,
+      `lax-markdown-workspace-${getLocalIsoDate()}.zip`,
     );
     onStatus('Exported Markdown + YAML workspace (.zip).');
   };
@@ -85,7 +86,7 @@ export function BackupExportPanel({
     const json = exportJson({ includeSecrets });
     downloadBlob(
       new Blob([json], { type: 'application/json' }),
-      `lax-backup-${new Date().toISOString().slice(0, 10)}.json`,
+      `lax-backup-${getLocalIsoDate()}.json`,
     );
     onStatus(
       includeSecrets
