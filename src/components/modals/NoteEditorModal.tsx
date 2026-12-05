@@ -93,14 +93,17 @@ export function NoteEditorModal({
   const [aiBusy, setAiBusy] = useState(false);
   const [aiStatus, setAiStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   const flushEditorRef = useRef<(() => string) | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const initialSnapshotRef = useRef<string>('');
 
   useModalAccessibility(open, dialogRef);
 
   useEffect(() => {
     if (!open) return;
+    setConfirmDiscard(false);
     if (note) {
       setTitle(note.title);
       setContent(note.content);
@@ -109,6 +112,14 @@ export function NoteEditorModal({
       setPinned(note.pinned);
       setProperties(note.properties ?? {});
       setPropertyTypes(note.propertyTypes ?? {});
+      initialSnapshotRef.current = JSON.stringify({
+        title: note.title,
+        content: note.content,
+        category: note.category,
+        folderId: note.folderId,
+        pinned: note.pinned,
+        properties: note.properties ?? {},
+      });
     } else {
       setTitle('');
       setContent('');
@@ -117,6 +128,14 @@ export function NoteEditorModal({
       setPinned(false);
       setProperties({});
       setPropertyTypes({});
+      initialSnapshotRef.current = JSON.stringify({
+        title: '',
+        content: '',
+        category: '',
+        folderId: defaultFolderId,
+        pinned: false,
+        properties: {},
+      });
     }
     setFocusMode(false);
     setInspector('none');
@@ -142,6 +161,22 @@ export function NoteEditorModal({
   );
 
   if (!open) return null;
+
+  const handleRequestClose = () => {
+    const currentSnapshot = JSON.stringify({
+      title,
+      content: flushEditorRef.current ? flushEditorRef.current() : content,
+      category,
+      folderId,
+      pinned,
+      properties,
+    });
+    if (currentSnapshot !== initialSnapshotRef.current) {
+      setConfirmDiscard(true);
+      return;
+    }
+    onClose();
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -243,7 +278,7 @@ export function NoteEditorModal({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleRequestClose}
               aria-label="Close editor"
               className="w-10 h-10 glass-pill rounded-full flex items-center justify-center active:scale-95 transition-transform"
             >
@@ -305,6 +340,34 @@ export function NoteEditorModal({
             </button>
           </div>
         </div>
+
+        {confirmDiscard && (
+          <div
+            role="alert"
+            className="mb-2 px-4 py-2.5 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-xs text-amber-100 flex items-center justify-between gap-2"
+          >
+            <span>Discard unsaved changes?</span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setConfirmDiscard(false)}
+                className="px-3 py-1 rounded-full glass-pill text-[11px] font-medium text-white"
+              >
+                Keep Editing
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmDiscard(false);
+                  onClose();
+                }}
+                className="px-3 py-1 rounded-full bg-red-500 text-white text-[11px] font-semibold"
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+        )}
 
         {error && (
           <div className="mb-2 px-4 py-2 rounded-2xl bg-red-500/15 border border-red-500/30 text-xs text-red-200">

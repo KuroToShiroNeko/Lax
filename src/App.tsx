@@ -28,6 +28,10 @@ import {
   subscribeWidgetEvents,
   type WidgetLaunchAction,
 } from './native/widgetBridge';
+import {
+  minimizeLaxApp,
+  subscribeHardwareBackPressed,
+} from './native/laxNativeBridge';
 
 const INTRO_SESSION_KEY = 'lax.intro.played.v1';
 import type {
@@ -217,6 +221,33 @@ function LaxWorkspace() {
       else if (editorOpen) setEditorOpen(false);
     },
   });
+
+  useEffect(() => {
+    return subscribeHardwareBackPressed(() => {
+      if (commandPaletteOpen) setCommandPaletteOpen(false);
+      else if (shortcutsOpen) setShortcutsOpen(false);
+      else if (quickCaptureOpen) setQuickCaptureOpen(false);
+      else if (folderModalOpen) setFolderModalOpen(false);
+      else if (notificationsOpen) setNotificationsOpen(false);
+      else if (settingsOpen) setSettingsOpen(false);
+      else if (graphOpen) setGraphOpen(false);
+      else if (editorOpen) setEditorOpen(false);
+      else if (subView !== 'none') setSubView('none');
+      else if (activeTab !== 'home') setActiveTab('home');
+      else void minimizeLaxApp();
+    });
+  }, [
+    commandPaletteOpen,
+    shortcutsOpen,
+    quickCaptureOpen,
+    folderModalOpen,
+    notificationsOpen,
+    settingsOpen,
+    graphOpen,
+    editorOpen,
+    subView,
+    activeTab,
+  ]);
 
   if (vaultLocked) {
     return (

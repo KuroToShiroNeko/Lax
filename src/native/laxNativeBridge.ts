@@ -1,0 +1,122 @@
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+
+interface LaxNativePlugin {
+  shareExportFile(options: {
+    filename: string;
+    dataBase64: string;
+    mimeType: string;
+  }): Promise<{ shared: boolean; filename: string }>;
+  minimizeApp(): Promise<void>;
+  startVoiceDictation(): Promise<void>;
+  stopVoiceDictation(): Promise<void>;
+  addListener(
+    eventName: 'hardwareBackPressed',
+    listenerFunc: () => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'voicePartial' | 'voiceResult',
+    listenerFunc: (event: { text?: string }) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'voiceError',
+    listenerFunc: (event: { message?: string }) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'voiceEnd',
+    listenerFunc: () => void,
+  ): Promise<PluginListenerHandle>;
+}
+
+const LaxNative = registerPlugin<LaxNativePlugin>('LaxNative');
+
+export function isNativeAndroid(): boolean {
+  return Capacitor.isNativePlatform();
+}
+
+export async function shareNativeFile(params: {
+  filename: string;
+  dataBase64: string;
+  mimeType: string;
+}): Promise<boolean> {
+  if (!isNativeAndroid()) return false;
+  await LaxNative.shareExportFile(params);
+  return true;
+}
+
+export async function minimizeLaxApp(): Promise<void> {
+  if (!isNativeAndroid()) return;
+  try {
+    await LaxNative.minimizeApp();
+  } catch {
+    // Ignore on non-native targets
+  }
+}
+
+export function subscribeHardwareBackPressed(handler: () => void): () => void {
+  if (!isNativeAndroid()) return () => {};
+  let handle: PluginListenerHandle | null = null;
+  let cancelled = false;
+  void LaxNative.addListener('hardwareBackPressed', handler).then((h) => {
+    if (cancelled) void h.remove();
+    else handle = h;
+  });
+  return () => {
+    cancelled = true;
+    if (handle) void handle.remove();
+  };
+}
+
+export function startNativeVoiceDictation(callbacks: {
+  onTranscript: (text: string) => void;
+  onError?: (message: string) => void;
+  onEnd?: () => void;
+}): () => void {
+  const handles: PluginListenerHandle[] = [];
+  let stopped = false;
+
+  const cleanup = () => {
+    stopped = true;
+    for (const h of handles) {
+      void h.remove();
+    }
+    handles.length = 0;
+  };
+
+  void Promise.all([
+    LaxNative.addListener('voiceResult', (evt) => {
+      if (!stopped && evt?.text?.trim()) {
+        callbacks.onTranscript(evt.text.trim());
+      }
+    }),
+    LaxNative.addListener('voiceError', (evt) => {
+      if (!stopped) {
+        callbacks.onError?.(evt?.message || 'Voice dictation failed.');
+      }
+    }),
+    LaxNative.addListener('voiceEnd', () => {
+      if (!stopped) {
+        cleanup();
+        callbacks.onEnd?.();
+      }
+    }),
+  ]).then((registered) => {
+    if (stopped) {
+      for (const h of registered) void h.remove();
+      return;
+    }
+    handles.push(...registered);
+    void LaxNative.startVoiceDictation().catch((err) => {
+      if (stopped) return;
+      cleanup();
+      callbacks.onError?.(
+        err instanceof Error ? err.message : 'Unable to start native voice input.',
+      );
+      callbacks.onEnd?.();
+    });
+  });
+
+  return () => {
+    cleanup();
+    void LaxNative.stopVoiceDictation().catch(() => undefined);
+  };
+}

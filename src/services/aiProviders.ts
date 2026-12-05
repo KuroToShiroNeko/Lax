@@ -1,11 +1,48 @@
-import {
-  AI_PROVIDER_PRESETS,
-  type AiModelOption,
-} from './aiPresets';
+import { AI_PROVIDER_PRESETS, type AiModelOption } from './aiPresets';
 import { AI_SYSTEM_INSTRUCTION } from './aiContext';
+import {
+  LAX_AGENT_TOOLS,
+  executeAgentToolCall,
+  type AgentToolContext,
+  type AgentToolExecutionLog,
+} from './aiTools';
 import type { AiProviderId } from '../types/lax';
 
-const AI_REQUEST_TIMEOUT_MS = 30_000;
+const AI_REQUEST_TIMEOUT_MS = 90_000;
+const MAX_TOOL_ROUNDS = 4;
+
+export interface ChatTurnMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface ImageAttachmentPayload {
+  mimeType: string;
+  dataBase64: string;
+}
+
+export interface ProviderChatParams {
+  endpoint: string;
+  apiKey: string;
+  model: string;
+  prompt: string;
+  noteContext: string;
+  history?: ChatTurnMessage[];
+  imageAttachment?: ImageAttachmentPayload;
+  toolContext?: AgentToolContext;
+  actionsLog?: AgentToolExecutionLog[];
+}
+
+function splitDataUrl(dataBase64: string, fallbackMime: string): {
+  mimeType: string;
+  pureBase64: string;
+} {
+  const match = dataBase64.match(/^data:([^;]+);base64,(.*)$/s);
+  if (match) {
+    return { mimeType: match[1] || fallbackMime, pureBase64: match[2] };
+  }
+  return { mimeType: fallbackMime, pureBase64: dataBase64 };
+}
 
 async function fetchWithTimeout(
   url: string,
@@ -43,14 +80,6 @@ async function fetchJsonOrThrow<T>(
   return (await response.json()) as T;
 }
 
-export interface ProviderChatParams {
-  endpoint: string;
-  apiKey: string;
-  model: string;
-  prompt: string;
-  noteContext: string;
-}
-
 export async function callGeminiGenerateContent(
   params: ProviderChatParams,
 ): Promise<string> {
@@ -60,41 +89,104 @@ export async function callGeminiGenerateContent(
   const cleanModel = modelId.replace(/^models\//, '');
   const url = `${base}/models/${encodeURIComponent(cleanModel)}:generateContent`;
 
-  const payload = await fetchJsonOrThrow<{
-    candidates?: Array<{
-      content?: { parts?: Array<{ text?: string }> };
-    }>;
-  }>(
-    url,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': params.apiKey.trim(),
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: AI_SYSTEM_INSTRUCTION }] },
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              {
-                text: `Notes Context:\n${params.noteContext}\n\nRequest:\n${params.prompt}`,
-              },
-            ],
-          },
-        ],
-      }),
-    },
-    'Gemini request failed',
-  );
+  type GeminiPart = {
+    text?: string;
+    inlineData?: { mimeType: string; data: string };
+    functionCall?: { name: string; args?: Record<string, unknown> };
+    functionResponse?: { name: string; response: Record<string, unknown> };
+  };
+  type GeminiContent = { role: 'user' | 'model' | 'function'; parts: GeminiPart[] };
 
-  const reply = payload.candidates?.[0]?.content?.parts
-    ?.map((part) => part.text ?? '')
-    .join('')
-    .trim();
-  if (!reply) throw new Error('Gemini returned an empty response.');
-  return reply;
+  const historyTurns: GeminiContent[] = (params.history ?? []).map((msg) => ({
+    role: msg.role === 'assistant' ? 'model' : 'user',
+    parts: [{ text: msg.content }],
+  }));
+
+  const currentParts: GeminiPart[] = [
+    {
+      text: `Notes Context:\n${params.noteContext}\n\nRequest:\n${params.prompt}`,
+    },
+  ];
+  if (params.imageAttachment) {
+    const { mimeType, pureBase64 } = splitDataUrl(
+      params.imageAttachment.dataBase64,
+      params.imageAttachment.mimeType,
+    );
+    currentParts.push({ inlineData: { mimeType, data: pureBase64 } });
+  }
+
+  const contents: GeminiContent[] = [
+    ...historyTurns,
+    { role: 'user', parts: currentParts },
+  ];
+
+  const enableTools = Boolean(params.toolContext && !params.imageAttachment);
+  const actionsLog = params.actionsLog ?? [];
+
+  for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
+    const bodyObj: Record<string, unknown> = {
+      systemInstruction: { parts: [{ text: AI_SYSTEM_INSTRUCTION }] },
+      contents,
+    };
+    if (enableTools) {
+      bodyObj.tools = [{ functionDeclarations: LAX_AGENT_TOOLS }];
+    }
+
+    const payload = await fetchJsonOrThrow<{
+      candidates?: Array<{
+        content?: { parts?: GeminiPart[] };
+      }>;
+    }>(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': params.apiKey.trim(),
+        },
+        body: JSON.stringify(bodyObj),
+      },
+      'Gemini request failed',
+    );
+
+    const parts = payload.candidates?.[0]?.content?.parts ?? [];
+    const functionCalls = parts
+      .map((p) => p.functionCall)
+      .filter((fc): fc is { name: string; args?: Record<string, unknown> } =>
+        Boolean(fc?.name),
+      );
+
+    if (
+      enableTools &&
+      params.toolContext &&
+      functionCalls.length > 0 &&
+      round < MAX_TOOL_ROUNDS
+    ) {
+      contents.push({ role: 'model', parts });
+      const responseParts: GeminiPart[] = functionCalls.map((fc) => ({
+        functionResponse: {
+          name: fc.name,
+          response: executeAgentToolCall(
+            fc.name,
+            fc.args ?? {},
+            params.toolContext!,
+            actionsLog,
+          ),
+        },
+      }));
+      contents.push({ role: 'function', parts: responseParts });
+      continue;
+    }
+
+    const reply = parts
+      .map((part) => part.text ?? '')
+      .join('')
+      .trim();
+    if (!reply) throw new Error('Gemini returned an empty response.');
+    return reply;
+  }
+
+  throw new Error('Gemini tool execution exceeded maximum steps.');
 }
 
 export async function callAnthropicMessages(
@@ -103,40 +195,124 @@ export async function callAnthropicMessages(
   const base = params.endpoint.trim().replace(/\/+$/, '');
   const url = base.endsWith('/messages') ? base : `${base}/messages`;
 
-  const payload = await fetchJsonOrThrow<{
-    content?: Array<{ type?: string; text?: string }>;
-  }>(
-    url,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': params.apiKey.trim(),
-        'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-access': 'true',
-      },
-      body: JSON.stringify({
-        model: params.model.trim() || AI_PROVIDER_PRESETS.anthropic.defaultModel,
-        max_tokens: 1536,
-        system: AI_SYSTEM_INSTRUCTION,
-        messages: [
-          {
-            role: 'user',
-            content: `Notes Context:\n${params.noteContext}\n\nRequest:\n${params.prompt}`,
-          },
-        ],
-      }),
-    },
-    'Anthropic request failed',
-  );
+  type AnthropicBlock =
+    | { type: 'text'; text: string }
+    | {
+        type: 'image';
+        source: { type: 'base64'; media_type: string; data: string };
+      }
+    | {
+        type: 'tool_use';
+        id: string;
+        name: string;
+        input: Record<string, unknown>;
+      }
+    | { type: 'tool_result'; tool_use_id: string; content: string };
 
-  const reply = payload.content
-    ?.filter((block) => block.type === 'text')
-    .map((block) => block.text ?? '')
-    .join('')
-    .trim();
-  if (!reply) throw new Error('Anthropic returned an empty response.');
-  return reply;
+  type AnthropicMessage = {
+    role: 'user' | 'assistant';
+    content: string | AnthropicBlock[];
+  };
+
+  const messages: AnthropicMessage[] = (params.history ?? []).map((msg) => ({
+    role: msg.role,
+    content: msg.content,
+  }));
+
+  const currentBlocks: AnthropicBlock[] = [
+    {
+      type: 'text',
+      text: `Notes Context:\n${params.noteContext}\n\nRequest:\n${params.prompt}`,
+    },
+  ];
+  if (params.imageAttachment) {
+    const { mimeType, pureBase64 } = splitDataUrl(
+      params.imageAttachment.dataBase64,
+      params.imageAttachment.mimeType,
+    );
+    currentBlocks.push({
+      type: 'image',
+      source: { type: 'base64', media_type: mimeType, data: pureBase64 },
+    });
+  }
+  messages.push({ role: 'user', content: currentBlocks });
+
+  const enableTools = Boolean(params.toolContext && !params.imageAttachment);
+  const actionsLog = params.actionsLog ?? [];
+
+  for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
+    const bodyObj: Record<string, unknown> = {
+      model: params.model.trim() || AI_PROVIDER_PRESETS.anthropic.defaultModel,
+      max_tokens: 1536,
+      system: AI_SYSTEM_INSTRUCTION,
+      messages,
+    };
+    if (enableTools) {
+      bodyObj.tools = LAX_AGENT_TOOLS.map((t) => ({
+        name: t.name,
+        description: t.description,
+        input_schema: t.parameters,
+      }));
+    }
+
+    const payload = await fetchJsonOrThrow<{
+      content?: AnthropicBlock[];
+    }>(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': params.apiKey.trim(),
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true',
+        },
+        body: JSON.stringify(bodyObj),
+      },
+      'Anthropic request failed',
+    );
+
+    const blocks = payload.content ?? [];
+    const toolUses = blocks.filter(
+      (b): b is Extract<AnthropicBlock, { type: 'tool_use' }> =>
+        b.type === 'tool_use',
+    );
+
+    if (
+      enableTools &&
+      params.toolContext &&
+      toolUses.length > 0 &&
+      round < MAX_TOOL_ROUNDS
+    ) {
+      messages.push({ role: 'assistant', content: blocks });
+      messages.push({
+        role: 'user',
+        content: toolUses.map((tu) => ({
+          type: 'tool_result',
+          tool_use_id: tu.id,
+          content: JSON.stringify(
+            executeAgentToolCall(
+              tu.name,
+              tu.input ?? {},
+              params.toolContext!,
+              actionsLog,
+            ),
+          ),
+        })),
+      });
+      continue;
+    }
+
+    const reply = blocks
+      .filter((b): b is Extract<AnthropicBlock, { type: 'text' }> => b.type === 'text')
+      .map((block) => block.text ?? '')
+      .join('')
+      .trim();
+    if (!reply) throw new Error('Anthropic returned an empty response.');
+    return reply;
+  }
+
+  throw new Error('Anthropic tool execution exceeded maximum steps.');
 }
 
 export async function callOpenAiCompatibleChat(
@@ -152,32 +328,135 @@ export async function callOpenAiCompatibleChat(
     headers.Authorization = `Bearer ${params.apiKey.trim()}`;
   }
 
-  const payload = await fetchJsonOrThrow<{
-    choices?: Array<{ message?: { content?: string } }>;
-  }>(
-    url,
-    {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model: params.model.trim(),
-        messages: [
-          { role: 'system', content: AI_SYSTEM_INSTRUCTION },
-          {
-            role: 'user',
-            content: `Notes Context:\n${params.noteContext}\n\nRequest:\n${params.prompt}`,
-          },
-        ],
-      }),
-    },
-    `${params.providerLabel} request failed`,
-  );
+  type OpenAiToolCall = {
+    id: string;
+    type: 'function';
+    function: { name: string; arguments: string };
+  };
+  type OpenAiMessage = {
+    role: 'system' | 'user' | 'assistant' | 'tool';
+    content:
+      | string
+      | Array<
+          | { type: 'text'; text: string }
+          | { type: 'image_url'; image_url: { url: string } }
+        >;
+    tool_calls?: OpenAiToolCall[];
+    tool_call_id?: string;
+  };
 
-  const reply = payload.choices?.[0]?.message?.content?.trim();
-  if (!reply) {
-    throw new Error(`${params.providerLabel} returned an empty response.`);
+  const messages: OpenAiMessage[] = [
+    { role: 'system', content: AI_SYSTEM_INSTRUCTION },
+    ...(params.history ?? []).map((msg) => ({
+      role: msg.role,
+      content: msg.content,
+    })),
+  ];
+
+  if (params.imageAttachment) {
+    messages.push({
+      role: 'user',
+      content: [
+        {
+          type: 'text',
+          text: `Notes Context:\n${params.noteContext}\n\nRequest:\n${params.prompt}`,
+        },
+        {
+          type: 'image_url',
+          image_url: { url: params.imageAttachment.dataBase64 },
+        },
+      ],
+    });
+  } else {
+    messages.push({
+      role: 'user',
+      content: `Notes Context:\n${params.noteContext}\n\nRequest:\n${params.prompt}`,
+    });
   }
-  return reply;
+
+  const enableTools = Boolean(params.toolContext && !params.imageAttachment);
+  const actionsLog = params.actionsLog ?? [];
+
+  for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
+    const bodyObj: Record<string, unknown> = {
+      model: params.model.trim(),
+      messages,
+    };
+    if (enableTools) {
+      bodyObj.tools = LAX_AGENT_TOOLS.map((t) => ({
+        type: 'function',
+        function: {
+          name: t.name,
+          description: t.description,
+          parameters: t.parameters,
+        },
+      }));
+    }
+
+    const payload = await fetchJsonOrThrow<{
+      choices?: Array<{
+        message?: {
+          content?: string | null;
+          tool_calls?: OpenAiToolCall[];
+        };
+      }>;
+    }>(
+      url,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(bodyObj),
+      },
+      `${params.providerLabel} request failed`,
+    );
+
+    const choiceMsg = payload.choices?.[0]?.message;
+    const toolCalls = choiceMsg?.tool_calls ?? [];
+
+    if (
+      enableTools &&
+      params.toolContext &&
+      toolCalls.length > 0 &&
+      round < MAX_TOOL_ROUNDS
+    ) {
+      messages.push({
+        role: 'assistant',
+        content: choiceMsg?.content ?? '',
+        tool_calls: toolCalls,
+      });
+      for (const tc of toolCalls) {
+        let parsedArgs: Record<string, unknown> = {};
+        try {
+          parsedArgs = JSON.parse(tc.function.arguments || '{}') as Record<
+            string,
+            unknown
+          >;
+        } catch {
+          parsedArgs = {};
+        }
+        const toolResult = executeAgentToolCall(
+          tc.function.name,
+          parsedArgs,
+          params.toolContext,
+          actionsLog,
+        );
+        messages.push({
+          role: 'tool',
+          tool_call_id: tc.id,
+          content: JSON.stringify(toolResult),
+        });
+      }
+      continue;
+    }
+
+    const reply = choiceMsg?.content?.trim();
+    if (!reply) {
+      throw new Error(`${params.providerLabel} returned an empty response.`);
+    }
+    return reply;
+  }
+
+  throw new Error(`${params.providerLabel} tool execution exceeded maximum steps.`);
 }
 
 export async function fetchProviderModels(params: {
@@ -211,12 +490,13 @@ export async function fetchProviderModels(params: {
       { headers: { 'x-goog-api-key': apiKey } },
       'Failed to fetch Gemini models',
     );
+    const nonChatPattern = /(imagen|veo|embedding|aqa)/i;
     const models = (data.models ?? [])
       .filter(
         (m) =>
           m.name &&
           m.supportedGenerationMethods?.includes('generateContent') &&
-          !/^models\/gemini-(1\.|2\.0|2\.5)/i.test(m.name),
+          !nonChatPattern.test(m.name),
       )
       .map((m) => {
         const id = (m.name ?? '').replace(/^models\//, '');

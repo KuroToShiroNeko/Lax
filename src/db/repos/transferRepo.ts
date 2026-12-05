@@ -5,6 +5,7 @@ import {
 } from '../../markdown/zipWorkspace';
 import { mergeDatabases } from '../../storage/syncMerge';
 import type { LaxDatabase } from '../../types/lax';
+import { extractPdfTextFromBuffer } from '../../utils/attachments';
 import { isValidLaxDatabase, migrateDatabase } from '../schema';
 import type { createFoldersRepo, createNotesRepo } from './notesRepo';
 import type { createAttachmentsRepo } from './collectionsRepo';
@@ -67,7 +68,37 @@ export function createTransferHandlers(
     }
     for (const att of parsed.attachments) {
       if (!attachmentsRepo.getById(att.id)) {
-        attachmentsRepo.add(att);
+        let extractedText = att.name;
+        const commaIdx = att.dataBase64.indexOf(',');
+        const rawB64 = commaIdx >= 0 ? att.dataBase64.slice(commaIdx + 1) : att.dataBase64;
+        if (
+          att.mimeType === 'application/pdf' ||
+          /\.pdf$/i.test(att.name)
+        ) {
+          try {
+            const bin = atob(rawB64);
+            const buf = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i += 1) buf[i] = bin.charCodeAt(i);
+            const pdfText = extractPdfTextFromBuffer(buf.buffer);
+            if (pdfText) extractedText = `${att.name}\n${pdfText}`;
+          } catch {
+            // keep filename fallback
+          }
+        } else if (
+          att.mimeType.startsWith('text/') ||
+          /\.(md|txt|json|csv|ts|tsx|js|py)$/i.test(att.name)
+        ) {
+          try {
+            const bin = atob(rawB64);
+            const buf = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i += 1) buf[i] = bin.charCodeAt(i);
+            const decoded = new TextDecoder().decode(buf).slice(0, 12000);
+            if (decoded) extractedText = `${att.name}\n${decoded}`;
+          } catch {
+            // keep filename fallback
+          }
+        }
+        attachmentsRepo.add({ ...att, extractedText });
       }
     }
     let count = 0;

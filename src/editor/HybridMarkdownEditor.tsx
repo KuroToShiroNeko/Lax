@@ -67,6 +67,7 @@ export function HybridMarkdownEditor({
   const [activeField, setActiveField] = useState<'source' | 'append'>('source');
 
   const [listening, setListening] = useState(false);
+  const [editorError, setEditorError] = useState<string | null>(null);
   const stopVoiceRef = useRef<(() => void) | null>(null);
   const sourceRef = useRef<HTMLTextAreaElement | null>(null);
   const appendRef = useRef<HTMLTextAreaElement | null>(null);
@@ -243,15 +244,22 @@ export function HybridMarkdownEditor({
   const handleFiles = async (files: FileList | File[]) => {
     const list = Array.from(files);
     if (list.length === 0) return;
+    setEditorError(null);
     const tokens: string[] = [];
-    for (const file of list) {
-      const ingested = await ingestAttachmentFile(file);
-      const saved = onAddAttachment(ingested);
-      tokens.push(`![[att:${saved.id}|${saved.name}]]`);
+    try {
+      for (const file of list) {
+        const ingested = await ingestAttachmentFile(file);
+        const saved = onAddAttachment(ingested);
+        tokens.push(`![[att:${saved.id}|${saved.name}]]`);
+      }
+      const snippet = tokens.join('\n');
+      const next = value.trimEnd() ? `${value.trimEnd()}\n\n${snippet}` : snippet;
+      commit(next, false);
+    } catch (err) {
+      setEditorError(
+        err instanceof Error ? err.message : 'Unable to attach file.',
+      );
     }
-    const snippet = tokens.join('\n');
-    const next = value.trimEnd() ? `${value.trimEnd()}\n\n${snippet}` : snippet;
-    commit(next, false);
   };
 
   const handlePaste = async (
@@ -281,6 +289,7 @@ export function HybridMarkdownEditor({
   };
 
   const handleVoiceToggle = () => {
+    setEditorError(null);
     if (listening) {
       stopVoiceRef.current?.();
       stopVoiceRef.current = null;
@@ -297,7 +306,10 @@ export function HybridMarkdownEditor({
         }
       },
       onEnd: () => setListening(false),
-      onError: () => setListening(false),
+      onError: (msg) => {
+        setListening(false);
+        setEditorError(msg);
+      },
     });
   };
 
@@ -331,6 +343,22 @@ export function HybridMarkdownEditor({
         fileInputRef={fileInputRef}
         onFilesSelected={(files) => void handleFiles(files)}
       />
+
+      {editorError && (
+        <div
+          role="alert"
+          className="mb-2 px-3.5 py-2 rounded-2xl bg-red-500/15 border border-red-400/30 text-xs text-red-200 flex items-center justify-between gap-2"
+        >
+          <span>{editorError}</span>
+          <button
+            type="button"
+            onClick={() => setEditorError(null)}
+            className="text-[11px] font-semibold underline shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <AutocompletePopup
         slashCommands={filteredSlashCommands}

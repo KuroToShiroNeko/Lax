@@ -1,8 +1,13 @@
+import {
+  isNativeAndroid,
+  startNativeVoiceDictation,
+} from '../native/laxNativeBridge';
+
 interface BrowserSpeechRecognition {
   continuous: boolean;
   interimResults: boolean;
   lang: string;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
@@ -21,7 +26,7 @@ function getSpeechCtor(): SpeechCtor | null {
 }
 
 export function isVoiceCaptureSupported(): boolean {
-  return getSpeechCtor() !== null;
+  return isNativeAndroid() || getSpeechCtor() !== null;
 }
 
 export function startVoiceCapture(callbacks: {
@@ -29,6 +34,10 @@ export function startVoiceCapture(callbacks: {
   onError?: (message: string) => void;
   onEnd?: () => void;
 }): (() => void) | null {
+  if (isNativeAndroid()) {
+    return startNativeVoiceDictation(callbacks);
+  }
+
   const Ctor = getSpeechCtor();
   if (!Ctor) {
     callbacks.onError?.('Speech recognition is unavailable in this browser.');
@@ -36,19 +45,23 @@ export function startVoiceCapture(callbacks: {
   }
 
   const recognition = new Ctor();
-  recognition.continuous = false;
-  recognition.interimResults = false;
+  recognition.continuous = true;
+  recognition.interimResults = true;
   recognition.lang = navigator.language || 'en-US';
+  let emittedCount = 0;
 
   recognition.onresult = (event) => {
-    const parts: string[] = [];
-    for (let i = 0; i < event.results.length; i += 1) {
-      const item = event.results[i]?.[0]?.transcript;
-      if (item) parts.push(item);
+    const finalized: string[] = [];
+    for (let i = emittedCount; i < event.results.length; i += 1) {
+      const result = event.results[i];
+      const isFinal = result?.isFinal !== false;
+      if (!isFinal) break;
+      const item = result?.[0]?.transcript;
+      if (item?.trim()) finalized.push(item.trim());
+      emittedCount = i + 1;
     }
-    const transcript = parts.join(' ').trim();
-    if (transcript) {
-      callbacks.onTranscript(transcript);
+    if (finalized.length > 0) {
+      callbacks.onTranscript(finalized.join(' '));
     }
   };
 

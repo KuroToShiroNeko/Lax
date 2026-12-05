@@ -328,7 +328,7 @@ export function SettingsModal({
         />
 
         <p className="text-center text-[10px] tracking-[0.18em] uppercase text-zinc-500 pt-2">
-          Lax v1.1.0 · Local-First Encrypted Notes
+          Lax v1.2.0 · Local-First Encrypted Notes
         </p>
       </form>
     </div>

@@ -45,9 +45,9 @@ export interface TagTreeNode {
 }
 
 function stripCodeBlocks(content: string): string {
-  return content.replace(/```[\s\S]*?```/g, (block) =>
-    block.replace(/[^\n]/g, ' '),
-  );
+  return content
+    .replace(/```[\s\S]*?```/g, (block) => block.replace(/[^\n]/g, ' '))
+    .replace(/`[^`\n]*`/g, (span) => ' '.repeat(span.length));
 }
 
 export function extractInlineTags(content: string): string[] {

@@ -12,7 +12,28 @@ export type MarkdownBlock =
 
 function parseTableRow(line: string): string[] {
   const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
-  return trimmed.split('|').map((cell) => cell.trim());
+  const cells: string[] = [];
+  let current = '';
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const ch = trimmed[i];
+    if (ch === '\\' && trimmed[i + 1] === '|') {
+      current += '|';
+      i += 1;
+      continue;
+    }
+    if (ch === '|') {
+      cells.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
+function escapeTableCell(cell: string): string {
+  return cell.replace(/\|/g, '\\|');
 }
 
 function isTableSeparator(line: string): boolean {
@@ -25,12 +46,14 @@ export function serializeTableToMarkdown(
   rows: string[][],
 ): string {
   const colCount = Math.max(1, headers.length);
-  const normHeaders = Array.from({ length: colCount }, (_, i) => headers[i] || `Col ${i + 1}`);
+  const normHeaders = Array.from({ length: colCount }, (_, i) =>
+    escapeTableCell(headers[i] || `Col ${i + 1}`),
+  );
   const headerLine = `| ${normHeaders.join(' | ')} |`;
   const sepLine = `| ${normHeaders.map(() => '---').join(' | ')} |`;
   const rowLines = rows.map(
     (r) =>
-      `| ${Array.from({ length: colCount }, (_, i) => r[i] ?? '').join(' | ')} |`,
+      `| ${Array.from({ length: colCount }, (_, i) => escapeTableCell(r[i] ?? '')).join(' | ')} |`,
   );
   return [headerLine, sepLine, ...rowLines].join('\n');
 }

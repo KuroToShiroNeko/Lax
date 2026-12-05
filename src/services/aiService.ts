@@ -10,7 +10,10 @@ import {
   callGeminiGenerateContent,
   callOpenAiCompatibleChat,
   fetchProviderModels,
+  type ChatTurnMessage,
+  type ImageAttachmentPayload,
 } from './aiProviders';
+import type { AgentToolContext, AgentToolExecutionLog } from './aiTools';
 import type { VaultSearchIndex } from '../search/vaultIndex';
 import type { AiProviderConfig, NoteRecord } from '../types/lax';
 
@@ -28,14 +31,29 @@ export {
   compilePodcastScriptFromNotes,
 } from './contentCompilers';
 export { fetchProviderModels as fetchAvailableModels } from './aiProviders';
+export type { AgentToolContext, AgentToolExecutionLog } from './aiTools';
+export type { ChatTurnMessage, ImageAttachmentPayload } from './aiProviders';
 
 export async function askLaxAi(params: {
   prompt: string;
   notes: NoteRecord[];
   config: Partial<AiProviderConfig> | null | undefined;
   index?: VaultSearchIndex;
+  history?: ChatTurnMessage[];
+  imageAttachment?: ImageAttachmentPayload;
+  toolContext?: AgentToolContext;
+  actionsLog?: AgentToolExecutionLog[];
 }): Promise<string> {
-  const { prompt, notes, config, index } = params;
+  const {
+    prompt,
+    notes,
+    config,
+    index,
+    history,
+    imageAttachment,
+    toolContext,
+    actionsLog,
+  } = params;
   if (!isAiConfigured(config)) {
     throw new AiNotConfiguredError();
   }
@@ -57,6 +75,10 @@ export async function askLaxAi(params: {
       model,
       prompt,
       noteContext,
+      history,
+      imageAttachment,
+      toolContext,
+      actionsLog,
     });
   }
 
@@ -67,6 +89,10 @@ export async function askLaxAi(params: {
       model,
       prompt,
       noteContext,
+      history,
+      imageAttachment,
+      toolContext,
+      actionsLog,
     });
   }
 
@@ -77,6 +103,10 @@ export async function askLaxAi(params: {
     model,
     prompt,
     noteContext,
+    history,
+    imageAttachment,
+    toolContext,
+    actionsLog,
   });
 }
 

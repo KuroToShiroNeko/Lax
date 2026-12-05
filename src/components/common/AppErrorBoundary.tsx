@@ -40,11 +40,71 @@ export class AppErrorBoundary extends React.Component<
     window.location.reload();
   };
 
-  private handleEmergencyBackup = () => {
+  private handleEmergencyBackup = async () => {
     try {
-      const raw = window.localStorage.getItem(LAX_DB_STORAGE_KEY) ?? '{}';
+      let exported = window.localStorage.getItem(LAX_DB_STORAGE_KEY);
+      if (typeof indexedDB !== 'undefined') {
+        const idbJson = await new Promise<string | null>((resolve) => {
+          try {
+            const req = indexedDB.open('lax-notes-idb', 2);
+            req.onsuccess = () => {
+              const idb = req.result;
+              try {
+                const tx = idb.transaction(
+                  idb.objectStoreNames.contains('attachments')
+                    ? ['kv', 'attachments']
+                    : ['kv'],
+                  'readonly',
+                );
+                const mainReq = tx.objectStore('kv').get('main_db');
+                const attReq = idb.objectStoreNames.contains('attachments')
+                  ? tx.objectStore('attachments').getAll()
+                  : null;
+                tx.oncomplete = () => {
+                  const main = mainReq.result;
+                  idb.close();
+                  if (typeof main === 'string') {
+                    try {
+                      const obj = JSON.parse(main);
+                      if (
+                        obj &&
+                        typeof obj === 'object' &&
+                        attReq?.result &&
+                        Array.isArray(attReq.result) &&
+                        attReq.result.length > 0 &&
+                        (!Array.isArray(obj.attachments) ||
+                          obj.attachments.length === 0)
+                      ) {
+                        obj.attachments = attReq.result;
+                      }
+                      resolve(JSON.stringify(obj, null, 2));
+                      return;
+                    } catch {
+                      resolve(main);
+                      return;
+                    }
+                  }
+                  resolve(main ? JSON.stringify(main) : null);
+                };
+                tx.onerror = () => {
+                  idb.close();
+                  resolve(null);
+                };
+              } catch {
+                idb.close();
+                resolve(null);
+              }
+            };
+            req.onerror = () => resolve(null);
+          } catch {
+            resolve(null);
+          }
+        });
+        if (idbJson) exported = idbJson;
+      }
+
       downloadBlob(
-        new Blob([raw], { type: 'application/json' }),
+        new Blob([exported ?? '{}'], { type: 'application/json' }),
         `lax-emergency-backup-${Date.now()}.json`,
       );
     } catch {

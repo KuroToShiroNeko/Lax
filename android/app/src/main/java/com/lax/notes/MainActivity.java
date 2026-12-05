@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -19,6 +20,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(LaxWidgetPlugin.class);
+        registerPlugin(LaxNativePlugin.class);
         captureWidgetIntent(getIntent(), false);
         super.onCreate(savedInstanceState);
 
@@ -45,6 +47,18 @@ public class MainActivity extends BridgeActivity {
             });
             ViewCompat.requestApplyInsets(contentView);
         }
+
+        getOnBackPressedDispatcher().addCallback(
+            this,
+            new OnBackPressedCallback(true) {
+                @Override
+                public void handleOnBackPressed() {
+                    if (!LaxNativePlugin.dispatchBackButtonPressed()) {
+                        moveTaskToBack(true);
+                    }
+                }
+            }
+        );
     }
 
     @Override

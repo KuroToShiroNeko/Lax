@@ -173,10 +173,23 @@ export async function extractAttachmentTextWithAi(
   if (!isAiConfigured(config)) {
     throw new Error('Configure an AI provider in Settings to run AI OCR/indexing.');
   }
+  const isImage =
+    attachment.mimeType.startsWith('image/') &&
+    attachment.dataBase64.startsWith('data:image/');
+  const prompt = isImage
+    ? `Transcribe all visible text (OCR) and list key searchable concepts or entities visible in the attached image "${attachment.name}". Return clean plain text.`
+    : `Extract searchable keywords, title, and concise text summary for attachment "${attachment.name}" (${attachment.mimeType}, ${attachment.size} bytes). Current extracted text: "${attachment.extractedText.slice(0, 1000)}".`;
+
   const summary = await askLaxAi({
-    prompt: `Extract searchable keywords, title, and concise text summary for attachment "${attachment.name}" (${attachment.mimeType}, ${attachment.size} bytes). Current extracted text: "${attachment.extractedText.slice(0, 1000)}".`,
+    prompt,
     notes: [],
     config,
+    imageAttachment: isImage
+      ? {
+          mimeType: attachment.mimeType,
+          dataBase64: attachment.dataBase64,
+        }
+      : undefined,
   });
   return `${attachment.name}\n${summary}`.slice(0, 12000);
 }

@@ -186,6 +186,7 @@ public final class LaxWidgetStore {
 
             boolean matched = false;
             boolean nextChecked = false;
+            String matchedText = "";
             for (int i = 0; i < tasksArr.length(); i++) {
                 JSONObject item = tasksArr.optJSONObject(i);
                 if (item == null) continue;
@@ -194,6 +195,7 @@ public final class LaxWidgetStore {
                     lineIndex == item.optInt("lineIndex", -1)
                 ) {
                     nextChecked = !item.optBoolean("checked", false);
+                    matchedText = item.optString("text", "");
                     item.put("checked", nextChecked);
                     matched = true;
                     break;
@@ -225,6 +227,7 @@ public final class LaxWidgetStore {
             JSONObject toggleObj = new JSONObject();
             toggleObj.put("noteId", noteId);
             toggleObj.put("lineIndex", lineIndex);
+            toggleObj.put("taskText", matchedText);
             toggleObj.put("checked", nextChecked);
             toggleObj.put("toggledAt", System.currentTimeMillis());
             filtered.put(toggleObj);

@@ -19,57 +19,50 @@ export const AI_PROVIDER_PRESETS: Record<AiProviderId, AiProviderPreset> = {
     id: 'openai',
     name: 'OpenAI',
     defaultEndpoint: 'https://api.openai.com/v1',
-    defaultModel: 'gpt-5-mini',
+    defaultModel: 'gpt-4.1-mini',
     requiresKey: true,
     models: [
-      { id: 'gpt-5.2', label: 'GPT-5.2' },
-      { id: 'gpt-5.1', label: 'GPT-5.1' },
-      { id: 'gpt-5', label: 'GPT-5' },
-      { id: 'gpt-5-mini', label: 'GPT-5 Mini' },
-      { id: 'gpt-4.1', label: 'GPT-4.1' },
       { id: 'gpt-4.1-mini', label: 'GPT-4.1 Mini' },
+      { id: 'gpt-4.1', label: 'GPT-4.1' },
+      { id: 'gpt-4o-mini', label: 'GPT-4o Mini' },
+      { id: 'gpt-4o', label: 'GPT-4o' },
+      { id: 'o4-mini', label: 'o4-mini (Reasoning)' },
     ],
   },
   anthropic: {
     id: 'anthropic',
     name: 'Anthropic',
     defaultEndpoint: 'https://api.anthropic.com/v1',
-    defaultModel: 'claude-4.5-sonnet',
+    defaultModel: 'claude-sonnet-4-5',
     requiresKey: true,
     models: [
-      { id: 'claude-4.5-sonnet', label: 'Claude 4.5 Sonnet' },
-      { id: 'claude-4.5-opus', label: 'Claude 4.5 Opus' },
-      { id: 'claude-4.5-haiku', label: 'Claude 4.5 Haiku' },
+      { id: 'claude-sonnet-4-5', label: 'Claude Sonnet 4.5' },
+      { id: 'claude-3-7-sonnet-latest', label: 'Claude 3.7 Sonnet' },
+      { id: 'claude-3-5-haiku-latest', label: 'Claude 3.5 Haiku' },
     ],
   },
   grok: {
     id: 'grok',
     name: 'Grok (xAI)',
     defaultEndpoint: 'https://api.x.ai/v1',
-    defaultModel: 'grok-4.7',
+    defaultModel: 'grok-3-mini',
     requiresKey: true,
     models: [
-      { id: 'grok-4.7', label: 'Grok 4.7' },
-      { id: 'grok-4.6', label: 'Grok 4.6' },
-      { id: 'grok-4.3', label: 'Grok 4.3 (1M)' },
-      { id: 'grok-4.20-reasoning', label: 'Grok 4.20 Reasoning' },
-      { id: 'grok-4.20-non-reasoning', label: 'Grok 4.20 Fast' },
+      { id: 'grok-3-mini', label: 'Grok 3 Mini' },
+      { id: 'grok-3', label: 'Grok 3' },
+      { id: 'grok-2-latest', label: 'Grok 2' },
     ],
   },
   gemini: {
     id: 'gemini',
     name: 'Gemini',
     defaultEndpoint: 'https://generativelanguage.googleapis.com/v1beta',
-    defaultModel: 'gemini-4-hydrogen',
+    defaultModel: 'gemini-2.5-flash',
     requiresKey: true,
     models: [
-      { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
-      { id: 'gemini-4-argon', label: 'Gemini 4 Argon' },
-      { id: 'gemini-4-neon', label: 'Gemini 4 Neon' },
-      { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
-      { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
-      { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
-      { id: 'gemini-3.1-pro', label: 'Gemini 3.1 Pro' },
+      { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+      { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
+      { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
     ],
   },
   ollama: {
@@ -87,10 +80,10 @@ export const AI_PROVIDER_PRESETS: Record<AiProviderId, AiProviderPreset> = {
   },
   custom: {
     id: 'custom',
-    name: 'Custom',
+    name: 'Custom / LAN',
     defaultEndpoint: '',
     defaultModel: '',
-    requiresKey: true,
+    requiresKey: false,
     models: [],
   },
 };
@@ -98,7 +91,7 @@ export const AI_PROVIDER_PRESETS: Record<AiProviderId, AiProviderPreset> = {
 export class AiNotConfiguredError extends Error {
   constructor() {
     super(
-      'No AI provider configured. Choose OpenAI, Anthropic, Grok, Gemini, or local Ollama in Settings.',
+      'No AI provider configured. Choose OpenAI, Anthropic, Grok, Gemini, Ollama, or Custom in Settings.',
     );
     this.name = 'AiNotConfiguredError';
   }

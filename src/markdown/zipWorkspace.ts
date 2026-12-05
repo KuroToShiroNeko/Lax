@@ -28,11 +28,13 @@ function base64ToBytes(b64: string): Uint8Array {
 }
 
 function bytesToBase64(bytes: Uint8Array, mimeType: string): string {
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 1) {
-    bin += String.fromCharCode(bytes[i]);
+  const CHUNK_SIZE = 0x8000;
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
+    const chunk = bytes.subarray(i, Math.min(i + CHUNK_SIZE, bytes.length));
+    parts.push(String.fromCharCode(...chunk));
   }
-  return `data:${mimeType};base64,${btoa(bin)}`;
+  return `data:${mimeType};base64,${btoa(parts.join(''))}`;
 }
 
 export function exportWorkspaceToZip(db: LaxDatabase): Uint8Array {

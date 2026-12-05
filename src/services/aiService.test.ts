@@ -11,15 +11,12 @@ describe('aiService', () => {
     vi.restoreAllMocks();
   });
 
-  it('provides fresh models for OpenAI, Grok, and Gemini without legacy 2/2.5 defaults', () => {
-    expect(AI_PROVIDER_PRESETS.openai.models.map((m) => m.id)).toContain('gpt-5.2');
-    expect(AI_PROVIDER_PRESETS.grok.models.map((m) => m.id)).toContain('grok-4.7');
-    expect(AI_PROVIDER_PRESETS.gemini.models.map((m) => m.id)).toContain(
-      'gemini-4-hydrogen',
-    );
-    expect(
-      AI_PROVIDER_PRESETS.gemini.models.some((m) => /gemini-2/i.test(m.id)),
-    ).toBe(false);
+  it('provides valid production model defaults for OpenAI, Anthropic, Grok, Gemini, and Ollama', () => {
+    expect(AI_PROVIDER_PRESETS.openai.defaultModel).toBe('gpt-4.1-mini');
+    expect(AI_PROVIDER_PRESETS.anthropic.defaultModel).toBe('claude-sonnet-4-5');
+    expect(AI_PROVIDER_PRESETS.grok.defaultModel).toBe('grok-3-mini');
+    expect(AI_PROVIDER_PRESETS.gemini.defaultModel).toBe('gemini-2.5-flash');
+    expect(AI_PROVIDER_PRESETS.custom.requiresKey).toBe(false);
   });
 
   it('resolves provider ids and calls Gemini native generateContent endpoint', async () => {
@@ -35,7 +32,7 @@ describe('aiService', () => {
       provider: 'gemini' as const,
       endpoint: AI_PROVIDER_PRESETS.gemini.defaultEndpoint,
       apiKey: 'AIza-test-key',
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-2.5-flash',
     };
 
     expect(isAiConfigured(config)).toBe(true);
@@ -49,7 +46,7 @@ describe('aiService', () => {
 
     expect(reply).toBe('Gemini summary');
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
       expect.objectContaining({
         method: 'POST',
         headers: expect.objectContaining({ 'x-goog-api-key': 'AIza-test-key' }),
@@ -73,7 +70,7 @@ describe('aiService', () => {
         provider: 'grok',
         endpoint: AI_PROVIDER_PRESETS.grok.defaultEndpoint,
         apiKey: 'xai-test-key',
-        model: 'grok-4.7',
+        model: 'grok-3-mini',
       },
     });
 
@@ -113,7 +110,7 @@ describe('aiService', () => {
         provider: 'anthropic',
         endpoint: AI_PROVIDER_PRESETS.anthropic.defaultEndpoint,
         apiKey: 'sk-ant-test',
-        model: 'claude-4.5-sonnet',
+        model: 'claude-sonnet-4-5',
       },
     });
     expect(anthropicReply).toContain('Anthropic reply');

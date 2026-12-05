@@ -12,6 +12,7 @@ export interface WidgetLaunchAction {
 export interface PendingWidgetToggle {
   noteId: string;
   lineIndex: number;
+  taskText?: string;
   checked: boolean;
   toggledAt?: number;
 }
@@ -68,12 +69,19 @@ export function stripMarkdownForWidget(raw: string, maxChars = 600): string {
       String(alias || target).trim(),
     )
     .replace(/\[([^[\]\n]+)\]\(([^)\s]+)\)/g, '$1')
+    .replace(/```[\s\S]*?```/g, '[Code block]')
+    .replace(/\$\$[\s\S]*?\$\$/g, '[Math]')
+    .replace(/\$([^$\n]+)\$/g, '$1')
+    .replace(/^>\s*\[!(?:info|warning|tip)\]\s*/gim, '')
+    .replace(/^>\s?/gm, '')
+    .replace(/^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*$/gm, '')
+    .replace(/\|/g, ' · ')
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/^(\s*)[-*+]\s+\[[xX]\]\s+/gm, '$1☑ ')
     .replace(/^(\s*)[-*+]\s+\[\s\]\s+/gm, '$1☐ ')
     .replace(/^(\s*)[-*+]\s+/gm, '$1• ')
-    .replace(/```[\s\S]*?```/g, '[Code block]')
     .replace(/(\*\*|__|~~|`)/g, '')
+    .replace(/\\·/g, '|')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 
@@ -106,7 +114,13 @@ export function buildWidgetSnapshot(params: {
     isDaily: Boolean(note.isDaily),
   }));
 
-  const tasks: WidgetSnapshotTask[] = params.tasks.slice(0, 50).map((task) => ({
+  // Prioritize open tasks before completed ones so completed history never crowds out active tasks
+  const prioritizedTasks = [
+    ...params.tasks.filter((t) => !t.checked),
+    ...params.tasks.filter((t) => t.checked),
+  ].slice(0, 50);
+
+  const tasks: WidgetSnapshotTask[] = prioritizedTasks.map((task) => ({
     noteId: task.noteId,
     noteTitle: task.noteTitle,
     lineIndex: task.lineIndex,

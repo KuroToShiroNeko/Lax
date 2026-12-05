@@ -223,6 +223,23 @@ export function createVaultSecurityController(deps: VaultSecurityDeps) {
     disable(): void {
       const current = deps.readCurrent();
       persistMeta(null);
+      if (
+        current.profile.vaultSecurity?.encryptAtRest &&
+        deps.adapter?.saveAttachment &&
+        (current.attachments?.length ?? 0) > 0
+      ) {
+        const attsToRestore = [...(current.attachments ?? [])];
+        const restoreOp = async () => {
+          for (const att of attsToRestore) {
+            await deps.adapter!.saveAttachment!(att);
+          }
+        };
+        if (deps.enqueueOp) {
+          void deps.enqueueOp(restoreOp);
+        } else {
+          void restoreOp();
+        }
+      }
       deps.setMemoryState({ cachedDb: current, key: null, locked: false });
       deps.updateProfile({ vaultSecurity: null });
     },

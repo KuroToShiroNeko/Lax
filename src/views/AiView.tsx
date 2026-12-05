@@ -1,5 +1,12 @@
-import React, { useMemo, useState } from 'react';
-import { FilePlus, Send, Settings, Sparkles, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  FilePlus,
+  RotateCcw,
+  Send,
+  Settings,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
 import { useLaxDb } from '../context/LaxDbContext';
 import { WindowedList } from '../components/common/WindowedList';
 import { InlineMarkdown } from '../editor/components/InlineMarkdown';
@@ -10,6 +17,7 @@ import {
   compileNotesIntoOutline,
   isAiConfigured,
   resolveProviderId,
+  type AgentToolExecutionLog,
 } from '../services/aiService';
 
 interface AiViewProps {
@@ -26,6 +34,7 @@ const QUICK_PROMPTS = [
 ];
 
 const MAX_CHIP_PILLS = 30;
+const MAX_CHAT_HISTORY_TURNS = 16;
 
 export function AiView({
   mode,
@@ -35,24 +44,35 @@ export function AiView({
 }: AiViewProps) {
   const {
     db,
+    activeFolders,
     activeNotes,
     attachments,
     vaultIndex,
     appendChatMessage,
     clearChat,
     createNote,
+    updateNote,
+    getOrCreateDailyNote,
+    toggleTaskAtLine,
   } = useLaxDb();
   const [prompt, setPrompt] = useState('');
+  const [failedPrompt, setFailedPrompt] = useState<string | null>(null);
   const [chipQuery, setChipQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedNoteIds, setSelectedNoteIds] = useState<string[]>([]);
+  const [lastToolLogs, setLastToolLogs] = useState<AgentToolExecutionLog[]>([]);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const configured = isAiConfigured(db.profile.aiProvider);
   const providerId = resolveProviderId(db.profile.aiProvider);
   const providerPreset = AI_PROVIDER_PRESETS[providerId];
   const activeModel =
     db.profile.aiProvider?.model || providerPreset.defaultModel;
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView?.({ behavior: 'smooth' });
+  }, [db.chatSessions.length, loading]);
 
   const visibleChipNotes = useMemo(() => {
     const q = chipQuery.trim().toLowerCase();
@@ -72,14 +92,19 @@ export function AiView({
     const trimmed = text.trim();
     if (!trimmed || loading) return;
     setError(null);
-    setPrompt('');
-    appendChatMessage({ role: 'user', content: trimmed });
+    setFailedPrompt(null);
+    setLastToolLogs([]);
+
+    const history = db.chatSessions
+      .slice(-MAX_CHAT_HISTORY_TURNS)
+      .map((m) => ({ role: m.role, content: m.content }));
 
     const contextNotes =
       selectedNoteIds.length > 0
         ? activeNotes.filter((n) => selectedNoteIds.includes(n.id))
         : activeNotes;
 
+    const actionsLog: AgentToolExecutionLog[] = [];
     setLoading(true);
     try {
       const reply = await askLaxAi({
@@ -87,9 +112,34 @@ export function AiView({
         notes: contextNotes,
         config: db.profile.aiProvider,
         index: vaultIndex,
+        history,
+        toolContext: {
+          notes: activeNotes,
+          folders: activeFolders,
+          index: vaultIndex,
+          createNote,
+          updateNote,
+          getOrCreateDailyNote,
+          toggleTaskAtLine,
+        },
+        actionsLog,
       });
-      appendChatMessage({ role: 'assistant', content: reply });
+
+      const actionSummary =
+        actionsLog.length > 0
+          ? `\n\n_Actions executed: ${actionsLog.map((a) => a.summary).join(' · ')}_`
+          : '';
+
+      appendChatMessage({ role: 'user', content: trimmed });
+      appendChatMessage({
+        role: 'assistant',
+        content: `${reply}${actionSummary}`,
+      });
+      setLastToolLogs(actionsLog);
+      setPrompt('');
     } catch (err) {
+      setFailedPrompt(trimmed);
+      setPrompt((cur) => cur || trimmed);
       if (err instanceof AiNotConfiguredError) {
         setError(err.message);
       } else {
@@ -155,7 +205,10 @@ export function AiView({
           {db.chatSessions.length > 0 && (
             <button
               type="button"
-              onClick={clearChat}
+              onClick={() => {
+                clearChat();
+                setLastToolLogs([]);
+              }}
               aria-label="Clear chat history"
               className="w-10 h-10 glass-pill rounded-full flex items-center justify-center text-zinc-400"
             >
@@ -176,8 +229,8 @@ export function AiView({
       {!configured && (
         <div className="glass-pill rounded-[24px] p-4 mb-4 flex items-center justify-between gap-3">
           <p className="text-xs text-zinc-300 leading-relaxed">
-            Add an OpenAI, Grok, or Gemini API key in Settings to chat with your
-            notes, or select notes below to combine them locally.
+            Add an OpenAI, Grok, Gemini, Ollama, or Custom endpoint in Settings
+            to chat with your notes, or select notes below to combine locally.
           </p>
           <button
             type="button"
@@ -193,7 +246,7 @@ export function AiView({
         <div className="mb-3 space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-[11px] text-zinc-500">
-              Context notes ({selectedNoteIds.length || 'auto-ranked'})
+              Context notes ({selectedNoteIds.length || 'auto-ranked + tools'})
             </span>
             {selectedNoteIds.length > 0 && (
               <button
@@ -244,7 +297,7 @@ export function AiView({
               key={q}
               type="button"
               disabled={loading}
-              onClick={() => runPrompt(q)}
+              onClick={() => void runPrompt(q)}
               className="shrink-0 px-3 py-1.5 glass-pill rounded-full text-[11px] text-zinc-300 hover:text-white disabled:opacity-40"
             >
               {q}
@@ -254,20 +307,45 @@ export function AiView({
       )}
 
       {error && (
-        <div className="mb-3 px-4 py-2.5 rounded-2xl bg-red-500/15 border border-red-500/30 text-xs text-red-200">
-          {error}
+        <div
+          role="alert"
+          className="mb-3 px-4 py-2.5 rounded-2xl bg-red-500/15 border border-red-500/30 text-xs text-red-200 flex items-center justify-between gap-2"
+        >
+          <span className="break-words">{error}</span>
+          {failedPrompt && (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void runPrompt(failedPrompt)}
+              className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 text-[11px] font-semibold text-white hover:bg-white/20"
+            >
+              <RotateCcw className="w-3 h-3" />
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+
+      {lastToolLogs.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-1.5">
+          {lastToolLogs.map((log, i) => (
+            <span
+              key={`${log.tool}-${i}`}
+              className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/25 text-[10px] text-emerald-200"
+            >
+              {log.summary}
+            </span>
+          ))}
         </div>
       )}
 
       <div className="flex-1 overflow-y-auto hide-scrollbar space-y-3 pb-4">
-        {db.chatSessions.length === 0 ? (
+        {db.chatSessions.length === 0 && !loading ? (
           <div className="glass-pill rounded-[24px] p-6 text-center mt-4">
-            <p className="text-sm font-medium text-white mb-1">
-              {loading ? 'Thinking...' : 'No messages yet'}
-            </p>
+            <p className="text-sm font-medium text-white mb-1">No messages yet</p>
             <p className="text-xs text-zinc-500">
-              Ask a question grounded in your local notes or combine selected
-              notes into a single draft.
+              Ask a question grounded in your local notes or ask Lax AI to
+              create notes and tasks directly.
             </p>
           </div>
         ) : (
@@ -304,6 +382,18 @@ export function AiView({
             )}
           />
         )}
+
+        {loading && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="glass-pill rounded-[24px] p-4 mr-8 text-xs text-zinc-300 flex items-center gap-2"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-[#A78BFA] animate-pulse" />
+            <span>Thinking across your notes...</span>
+          </div>
+        )}
+        <div ref={bottomRef} />
       </div>
 
       <form onSubmit={handleSend} className="pb-28 pt-2 flex items-center gap-2">

@@ -1,8 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Mic, Pause, Play, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Mic, Pause, Play, Sparkles, Trash2 } from 'lucide-react';
 import { useLaxDb } from '../context/LaxDbContext';
 import { WindowedList } from '../components/common/WindowedList';
-import { compilePodcastScriptFromNotes } from '../services/aiService';
+import { askLaxAi, isAiConfigured } from '../services/aiService';
+import {
+  compilePodcastScriptFromNotes,
+  splitSpeechChunks,
+} from '../services/contentCompilers';
 import { formatShortDate } from '../utils/time';
 
 interface PodcastViewProps {
@@ -17,13 +21,17 @@ export function PodcastView({ onBack, onCreateNote }: PodcastViewProps) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [filterQuery, setFilterQuery] = useState('');
   const [playingId, setPlayingId] = useState<string | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const cancelledRef = useRef(false);
 
   const speechSupported =
     typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const aiReady = isAiConfigured(db.profile.aiProvider);
 
   useEffect(() => {
     return () => {
+      cancelledRef.current = true;
       if (speechSupported) {
         window.speechSynthesis.cancel();
       }
@@ -44,38 +52,108 @@ export function PodcastView({ onBack, onCreateNote }: PodcastViewProps) {
     );
   };
 
-  const handleGenerate = () => {
+  const handleGenerate = async (useAi: boolean) => {
     const chosen = activeNotes.filter((n) => selectedIds.includes(n.id));
     if (chosen.length === 0) {
       setError('Select at least one saved note to compile a podcast.');
       return;
     }
-    const { title, script } = compilePodcastScriptFromNotes(chosen);
-    createPodcast({
-      title,
-      sourceNoteIds: chosen.map((n) => n.id),
-      script,
-    });
-    setSelectedIds([]);
     setError(null);
+    if (!useAi) {
+      const { title, script } = compilePodcastScriptFromNotes(chosen);
+      createPodcast({
+        title,
+        sourceNoteIds: chosen.map((n) => n.id),
+        script,
+      });
+      setSelectedIds([]);
+      return;
+    }
+
+    setAiBusy(true);
+    try {
+      const base = compilePodcastScriptFromNotes(chosen);
+      const script = await askLaxAi({
+        prompt:
+          'Turn these notes into a natural, spoken-word audio briefing script in clean plain text (no Markdown symbols, headings, or URLs). Keep transitions crisp and conversational.',
+        notes: chosen,
+        config: db.profile.aiProvider,
+      });
+      createPodcast({
+        title: `${base.title} (AI Briefing)`,
+        sourceNoteIds: chosen.map((n) => n.id),
+        script,
+      });
+      setSelectedIds([]);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to generate AI script.',
+      );
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const stopPlayback = () => {
+    cancelledRef.current = true;
+    if (speechSupported) {
+      window.speechSynthesis.cancel();
+    }
+    setPlayingId(null);
   };
 
   const handlePlayToggle = (id: string, script: string) => {
     if (!speechSupported) {
-      setError('Speech synthesis is unavailable on this device.');
+      setError('Text-to-speech synthesis is unavailable on this device.');
       return;
     }
     if (playingId === id) {
-      window.speechSynthesis.cancel();
-      setPlayingId(null);
+      stopPlayback();
       return;
     }
+
+    const chunks = splitSpeechChunks(script);
+    if (chunks.length === 0) {
+      setError('This episode has no speakable text.');
+      return;
+    }
+
+    setError(null);
+    cancelledRef.current = false;
     window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(script);
-    utterance.onend = () => setPlayingId(null);
-    utterance.onerror = () => setPlayingId(null);
     setPlayingId(id);
-    window.speechSynthesis.speak(utterance);
+
+    const speakNext = (index: number) => {
+      if (cancelledRef.current || index >= chunks.length) {
+        setPlayingId(null);
+        return;
+      }
+      try {
+        const utterance = new SpeechSynthesisUtterance(chunks[index]);
+        utterance.onend = () => {
+          if (!cancelledRef.current) speakNext(index + 1);
+        };
+        utterance.onerror = (evt) => {
+          cancelledRef.current = true;
+          setPlayingId(null);
+          const errCode = (evt as { error?: string }).error;
+          if (errCode && errCode !== 'canceled' && errCode !== 'interrupted') {
+            setError(`Audio playback failed (${errCode}).`);
+          }
+        };
+        window.speechSynthesis.speak(utterance);
+      } catch (err) {
+        cancelledRef.current = true;
+        setPlayingId(null);
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to start speech synthesis.',
+        );
+      }
+    };
+
+    speakNext(0);
   };
 
   return (
@@ -98,7 +176,10 @@ export function PodcastView({ onBack, onCreateNote }: PodcastViewProps) {
       </div>
 
       {error && (
-        <div className="mb-3 px-4 py-2.5 rounded-2xl bg-red-500/15 border border-red-500/30 text-xs text-red-200">
+        <div
+          role="alert"
+          className="mb-3 px-4 py-2.5 rounded-2xl bg-red-500/15 border border-red-500/30 text-xs text-red-200"
+        >
           {error}
         </div>
       )}
@@ -158,15 +239,29 @@ export function PodcastView({ onBack, onCreateNote }: PodcastViewProps) {
                   );
                 })}
               </div>
-              <button
-                type="button"
-                onClick={handleGenerate}
-                disabled={selectedIds.length === 0}
-                className="w-full flex items-center justify-center gap-2 py-3 rounded-full nav-pill-orange text-black text-xs font-semibold disabled:opacity-40"
-              >
-                <Mic className="w-4 h-4" />
-                Compile Podcast Episode
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleGenerate(false)}
+                  disabled={selectedIds.length === 0 || aiBusy}
+                  className="flex-1 flex items-center justify-center gap-2 py-3 rounded-full nav-pill-orange text-black text-xs font-semibold disabled:opacity-40"
+                >
+                  <Mic className="w-4 h-4" />
+                  Compile Podcast Episode
+                </button>
+                {aiReady && (
+                  <button
+                    type="button"
+                    onClick={() => void handleGenerate(true)}
+                    disabled={selectedIds.length === 0 || aiBusy}
+                    aria-label="Generate AI spoken briefing"
+                    className="px-4 flex items-center justify-center gap-1.5 py-3 rounded-full nav-pill-purple text-white text-xs font-semibold disabled:opacity-40"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    {aiBusy ? 'Writing...' : 'AI'}
+                  </button>
+                )}
+              </div>
             </>
           )}
         </section>
@@ -214,10 +309,7 @@ export function PodcastView({ onBack, onCreateNote }: PodcastViewProps) {
                         <button
                           type="button"
                           onClick={() => {
-                            if (isPlaying && speechSupported) {
-                              window.speechSynthesis.cancel();
-                              setPlayingId(null);
-                            }
+                            if (isPlaying) stopPlayback();
                             deletePodcast(ep.id);
                           }}
                           aria-label="Delete episode"

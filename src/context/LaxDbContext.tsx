@@ -37,6 +37,7 @@ import {
   consumePendingWidgetToggles,
   subscribeWidgetEvents,
   syncWidgetSnapshot,
+  type PendingWidgetToggle,
 } from '../native/widgetBridge';
 
 interface LaxDbContextValue {
@@ -98,6 +99,38 @@ interface LaxDbContextValue {
 
 const LaxDbContext = createContext<LaxDbContextValue | null>(null);
 
+async function applyPendingWidgetToggles(): Promise<void> {
+  if (laxDb.vaultSecurity.isLocked()) return;
+  const pending: PendingWidgetToggle[] = await consumePendingWidgetToggles();
+  for (const item of pending) {
+    try {
+      const note = laxDb.notesRepo.getById(item.noteId);
+      if (!note) continue;
+      let targetLine = item.lineIndex;
+      const lines = note.content.split('\n');
+      const lineMatches =
+        targetLine >= 0 &&
+        targetLine < lines.length &&
+        /^\s*[-*]\s+\[[ xX]\]\s+/.test(lines[targetLine]) &&
+        (!item.taskText ||
+          lines[targetLine].toLowerCase().includes(item.taskText.toLowerCase()));
+      if (!lineMatches && item.taskText) {
+        const needle = item.taskText.toLowerCase();
+        const foundIdx = lines.findIndex(
+          (l) =>
+            /^\s*[-*]\s+\[[ xX]\]\s+/.test(l) &&
+            l.toLowerCase().includes(needle),
+        );
+        if (foundIdx === -1) continue;
+        targetLine = foundIdx;
+      }
+      laxDb.notesRepo.toggleTaskAtLine(item.noteId, targetLine, item.checked);
+    } catch {
+      // Ignore stale widget task references if note or line was deleted
+    }
+  }
+}
+
 export function LaxDbProvider({ children }: { children: React.ReactNode }) {
   const [db, setDb] = useState<LaxDatabase>(() => laxDb.read());
   const [vaultLocked, setVaultLocked] = useState<boolean>(
@@ -111,21 +144,6 @@ export function LaxDbProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let mounted = true;
-    const reconcileWidgetToggles = async () => {
-      if (laxDb.vaultSecurity.isLocked()) return;
-      const pending = await consumePendingWidgetToggles();
-      for (const item of pending) {
-        try {
-          laxDb.notesRepo.toggleTaskAtLine(
-            item.noteId,
-            item.lineIndex,
-            item.checked,
-          );
-        } catch {
-          // Ignore stale widget task references if note or line was deleted
-        }
-      }
-    };
 
     void laxDb.hydrateFromIndexedDb().then(async ({ db: hydrated, locked }) => {
       if (!mounted) return;
@@ -133,7 +151,7 @@ export function LaxDbProvider({ children }: { children: React.ReactNode }) {
       if (locked || hydrated.profile.vaultSecurity?.enabled) {
         setVaultLocked(true);
       } else {
-        await reconcileWidgetToggles();
+        await applyPendingWidgetToggles();
       }
       if (mounted) {
         setWidgetSyncReady(true);
@@ -150,12 +168,12 @@ export function LaxDbProvider({ children }: { children: React.ReactNode }) {
     );
     const unsubscribeWidget = subscribeWidgetEvents({
       onTaskToggled: () => {
-        void reconcileWidgetToggles();
+        void applyPendingWidgetToggles();
       },
     });
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
-        void reconcileWidgetToggles();
+        void applyPendingWidgetToggles();
       }
     };
     const onStorage = (event: StorageEvent) => {
@@ -251,18 +269,7 @@ export function LaxDbProvider({ children }: { children: React.ReactNode }) {
         const ok = await laxDb.vaultSecurity.unlock(passphrase);
         if (ok) {
           setVaultLocked(false);
-          const pending = await consumePendingWidgetToggles();
-          for (const item of pending) {
-            try {
-              laxDb.notesRepo.toggleTaskAtLine(
-                item.noteId,
-                item.lineIndex,
-                item.checked,
-              );
-            } catch {
-              // ignore stale item
-            }
-          }
+          await applyPendingWidgetToggles();
         }
         return ok;
       },

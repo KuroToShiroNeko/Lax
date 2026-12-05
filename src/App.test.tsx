@@ -86,7 +86,7 @@ describe('Lax App', () => {
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
     fireEvent.click(screen.getByRole('button', { name: 'Lax AI' }));
-    expect(screen.getByText(/Gemini · gemini-4-hydrogen/)).toBeInTheDocument();
+    expect(screen.getByText(/Gemini · gemini-2\.5-flash/)).toBeInTheDocument();
   });
 
   it('opens Command Palette with Ctrl+K and navigates to Database Table/Board view', async () => {

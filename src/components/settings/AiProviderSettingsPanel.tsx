@@ -84,7 +84,7 @@ export function AiProviderSettingsPanel({
         })}
       </div>
 
-      {preset.requiresKey && (
+      {preset.requiresKey ? (
         <div className="relative">
           <input
             type={showApiKey ? 'text' : 'password'}
@@ -107,6 +107,31 @@ export function AiProviderSettingsPanel({
             )}
           </button>
         </div>
+      ) : (
+        provider === 'custom' && (
+          <div className="relative">
+            <input
+              type={showApiKey ? 'text' : 'password'}
+              value={apiKey}
+              onChange={(e) => onApiKeyChange(e.target.value)}
+              placeholder="API key (optional for LM Studio / LAN servers)"
+              aria-label="AI API key"
+              className="w-full glass-pill rounded-2xl pl-4 pr-11 py-3 text-xs text-white placeholder:text-zinc-600 focus:outline-none focus:border-white/30"
+            />
+            <button
+              type="button"
+              onClick={onToggleShowApiKey}
+              aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white p-1"
+            >
+              {showApiKey ? (
+                <EyeOff className="w-4 h-4" />
+              ) : (
+                <Eye className="w-4 h-4" />
+              )}
+            </button>
+          </div>
+        )
       )}
 
       {(provider === 'custom' || provider === 'ollama') && (
