@@ -93,7 +93,7 @@ interface LaxDbContextValue {
   enableVaultLock: (passphrase: string, encryptAtRest?: boolean) => Promise<void>;
   unlockVault: (passphrase: string) => Promise<boolean>;
   lockVault: () => void;
-  disableVaultLock: () => void;
+  disableVaultLock: () => Promise<void>;
   resetDatabase: () => void;
 }
 
@@ -277,9 +277,10 @@ export function LaxDbProvider({ children }: { children: React.ReactNode }) {
         laxDb.vaultSecurity.lock();
         setVaultLocked(true);
       },
-      disableVaultLock: () => {
-        laxDb.vaultSecurity.disable();
+      disableVaultLock: async () => {
+        await laxDb.vaultSecurity.disable();
         setVaultLocked(false);
+        await laxDb.flushPersistence();
       },
       resetDatabase: () => {
         laxDb.resetDatabase();

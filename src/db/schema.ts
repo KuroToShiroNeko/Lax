@@ -53,8 +53,38 @@ export function isValidLaxDatabase(value: unknown): value is LaxDatabase {
   );
 }
 
+const RETIRED_MODEL_MAP: Record<string, string> = {
+  'gemini-4-hydrogen': 'gemini-2.5-flash',
+  'gemini-4-argon': 'gemini-2.5-pro',
+  'gemini-4-neon': 'gemini-2.5-flash',
+  'gemini-4-carbon': 'gemini-2.5-pro',
+  'gemini-3.8-flash': 'gemini-2.5-flash',
+  'gemini-3.5-flash-lite': 'gemini-2.0-flash',
+  'gemini-3.1-pro': 'gemini-2.5-pro',
+  'claude-4.5-sonnet': 'claude-sonnet-4-5',
+  'claude-4.5-opus': 'claude-sonnet-4-5',
+  'claude-4.5-haiku': 'claude-3-5-haiku-latest',
+  'grok-4.7': 'grok-3-mini',
+  'grok-4.6': 'grok-3-mini',
+  'grok-4.3': 'grok-3',
+  'grok-4.20-reasoning': 'grok-3-mini',
+  'grok-4.20-non-reasoning': 'grok-3-mini',
+  'gpt-5.2': 'gpt-4.1',
+  'gpt-5.1': 'gpt-4.1',
+  'gpt-5': 'gpt-4.1',
+  'gpt-5-mini': 'gpt-4.1-mini',
+};
+
 export function migrateDatabase(db: LaxDatabase): LaxDatabase {
   const deviceId = db.meta.deviceId || generateUlid();
+  const migratedAi = db.profile?.aiProvider
+    ? {
+        ...db.profile.aiProvider,
+        model:
+          RETIRED_MODEL_MAP[db.profile.aiProvider.model] ??
+          db.profile.aiProvider.model,
+      }
+    : db.profile?.aiProvider ?? null;
   return {
     ...db,
     meta: {
@@ -70,6 +100,7 @@ export function migrateDatabase(db: LaxDatabase): LaxDatabase {
       startupAnimation: true,
       vaultSecurity: null,
       ...db.profile,
+      aiProvider: migratedAi,
     },
     folders: db.folders.map((f) => ({
       ...f,

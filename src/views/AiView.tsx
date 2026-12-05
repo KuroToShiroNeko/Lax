@@ -17,6 +17,7 @@ import {
   compileNotesIntoOutline,
   isAiConfigured,
   resolveProviderId,
+  type AgentPendingProposal,
   type AgentToolExecutionLog,
 } from '../services/aiService';
 
@@ -52,6 +53,7 @@ export function AiView({
     clearChat,
     createNote,
     updateNote,
+    deleteNote,
     getOrCreateDailyNote,
     toggleTaskAtLine,
   } = useLaxDb();
@@ -62,6 +64,7 @@ export function AiView({
   const [error, setError] = useState<string | null>(null);
   const [selectedNoteIds, setSelectedNoteIds] = useState<string[]>([]);
   const [lastToolLogs, setLastToolLogs] = useState<AgentToolExecutionLog[]>([]);
+  const [pendingProposals, setPendingProposals] = useState<AgentPendingProposal[]>([]);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const configured = isAiConfigured(db.profile.aiProvider);
@@ -117,8 +120,12 @@ export function AiView({
           notes: activeNotes,
           folders: activeFolders,
           index: vaultIndex,
+          requireDestructiveConfirm: true,
+          onPendingProposal: (proposal) =>
+            setPendingProposals((prev) => [...prev, proposal]),
           createNote,
           updateNote,
+          deleteNote,
           getOrCreateDailyNote,
           toggleTaskAtLine,
         },
@@ -338,6 +345,49 @@ export function AiView({
           ))}
         </div>
       )}
+
+      {pendingProposals.map((proposal) => (
+        <div
+          key={proposal.id}
+          role="alert"
+          className="mb-2 px-3.5 py-2.5 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-xs text-amber-100 flex items-center justify-between gap-2"
+        >
+          <span className="truncate">{proposal.summary}</span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                setPendingProposals((prev) =>
+                  prev.filter((p) => p.id !== proposal.id),
+                )
+              }
+              className="px-2.5 py-1 rounded-full glass-pill text-[10px] text-white"
+            >
+              Reject
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (proposal.tool === 'delete_note') {
+                  deleteNote(proposal.noteId);
+                } else if (proposal.nextContent !== undefined) {
+                  updateNote(proposal.noteId, { content: proposal.nextContent });
+                }
+                setPendingProposals((prev) =>
+                  prev.filter((p) => p.id !== proposal.id),
+                );
+                setLastToolLogs((prev) => [
+                  ...prev,
+                  { tool: proposal.tool, summary: `Confirmed: ${proposal.summary}` },
+                ]);
+              }}
+              className="px-2.5 py-1 rounded-full nav-pill-orange text-black text-[10px] font-semibold"
+            >
+              Approve
+            </button>
+          </div>
+        </div>
+      ))}
 
       <div className="flex-1 overflow-y-auto hide-scrollbar space-y-3 pb-4">
         {db.chatSessions.length === 0 && !loading ? (

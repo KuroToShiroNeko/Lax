@@ -31,7 +31,11 @@ export {
   compilePodcastScriptFromNotes,
 } from './contentCompilers';
 export { fetchProviderModels as fetchAvailableModels } from './aiProviders';
-export type { AgentToolContext, AgentToolExecutionLog } from './aiTools';
+export type {
+  AgentPendingProposal,
+  AgentToolContext,
+  AgentToolExecutionLog,
+} from './aiTools';
 export type { ChatTurnMessage, ImageAttachmentPayload } from './aiProviders';
 
 export async function askLaxAi(params: {

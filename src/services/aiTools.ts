@@ -51,6 +51,15 @@ export const LAX_AGENT_TOOLS: LaxToolDefinition[] = [
     },
   },
   {
+    name: 'list_folders',
+    description: 'List all active folders in the user vault.',
+    parameters: {
+      type: 'object',
+      properties: {},
+      required: [],
+    },
+  },
+  {
     name: 'create_note',
     description: 'Create and save a new Markdown note in the user vault.',
     parameters: {
@@ -90,8 +99,31 @@ export const LAX_AGENT_TOOLS: LaxToolDefinition[] = [
     },
   },
   {
+    name: 'tag_note',
+    description: 'Set or update the category tag of an existing note.',
+    parameters: {
+      type: 'object',
+      properties: {
+        titleOrId: { type: 'string', description: 'Title or ID of the note.' },
+        tag: { type: 'string', description: 'Tag/category label to set.' },
+      },
+      required: ['titleOrId', 'tag'],
+    },
+  },
+  {
+    name: 'delete_note',
+    description: 'Move an existing note to trash (soft delete) by title or ID.',
+    parameters: {
+      type: 'object',
+      properties: {
+        titleOrId: { type: 'string', description: 'Title or ID of the note to delete.' },
+      },
+      required: ['titleOrId'],
+    },
+  },
+  {
     name: 'create_task',
-    description: "Add a checklist task (- [ ] ...) to today's Daily Note or a target note.",
+    description: "Add a checklist task (- [ ] ...) to today's Daily Note.",
     parameters: {
       type: 'object',
       properties: {
@@ -128,16 +160,31 @@ export const LAX_AGENT_TOOLS: LaxToolDefinition[] = [
   },
 ];
 
+export interface AgentPendingProposal {
+  id: string;
+  tool: 'update_note' | 'delete_note';
+  summary: string;
+  noteId: string;
+  noteTitle: string;
+  nextContent?: string;
+}
+
 export interface AgentToolContext {
   notes: NoteRecord[];
   folders?: FolderRecord[];
   index?: VaultSearchIndex;
+  requireDestructiveConfirm?: boolean;
+  onPendingProposal?: (proposal: AgentPendingProposal) => void;
   createNote?: (input: {
     title: string;
     content: string;
     category?: string;
   }) => NoteRecord;
-  updateNote?: (id: string, patch: { content?: string; title?: string }) => NoteRecord;
+  updateNote?: (
+    id: string,
+    patch: { content?: string; title?: string; category?: string },
+  ) => NoteRecord;
+  deleteNote?: (id: string) => void;
   getOrCreateDailyNote?: (dateStr?: string) => NoteRecord;
   toggleTaskAtLine?: (
     noteId: string,
@@ -149,6 +196,14 @@ export interface AgentToolContext {
 export interface AgentToolExecutionLog {
   tool: string;
   summary: string;
+}
+
+function findNoteByRef(notes: NoteRecord[], rawRef: unknown): NoteRecord | undefined {
+  const ref = String(rawRef ?? '').trim().toLowerCase();
+  if (!ref) return undefined;
+  return notes.find(
+    (n) => n.id.toLowerCase() === ref || n.title.trim().toLowerCase() === ref,
+  );
 }
 
 export function executeAgentToolCall(
@@ -165,7 +220,10 @@ export function executeAgentToolCall(
       rawQuery: query,
       index: ctx.index,
     }).slice(0, 8);
-    actionsLog.push({ tool: 'search_notes', summary: `Searched "${query}" (${hits.length} hit(s))` });
+    actionsLog.push({
+      tool: 'search_notes',
+      summary: `Searched "${query}" (${hits.length} hit(s))`,
+    });
     return {
       matches: hits.map((h) => ({
         id: h.note.id,
@@ -177,11 +235,7 @@ export function executeAgentToolCall(
   }
 
   if (name === 'read_note') {
-    const ref = String(args.titleOrId ?? '').trim().toLowerCase();
-    const found = ctx.notes.find(
-      (n) =>
-        n.id.toLowerCase() === ref || n.title.trim().toLowerCase() === ref,
-    );
+    const found = findNoteByRef(ctx.notes, args.titleOrId);
     if (!found) {
       return { error: `Note "${args.titleOrId ?? ''}" not found.` };
     }
@@ -191,6 +245,17 @@ export function executeAgentToolCall(
       title: found.title,
       category: found.category,
       content: found.content.slice(0, 12_000),
+    };
+  }
+
+  if (name === 'list_folders') {
+    const folders = ctx.folders ?? [];
+    actionsLog.push({
+      tool: 'list_folders',
+      summary: `Listed ${folders.length} folder(s)`,
+    });
+    return {
+      folders: folders.map((f) => ({ id: f.id, name: f.name })),
     };
   }
 
@@ -215,21 +280,38 @@ export function executeAgentToolCall(
     if (!ctx.updateNote) {
       return { error: 'Note editing is unavailable in this context.' };
     }
-    const ref = String(args.titleOrId ?? '').trim().toLowerCase();
-    const target = ctx.notes.find(
-      (n) =>
-        n.id.toLowerCase() === ref || n.title.trim().toLowerCase() === ref,
-    );
+    const target = findNoteByRef(ctx.notes, args.titleOrId);
     if (!target) {
       return { error: `Note "${args.titleOrId ?? ''}" not found.` };
     }
     const incoming = String(args.content ?? '');
-    const nextContent =
-      args.append === true
-        ? target.content.trimEnd()
-          ? `${target.content.trimEnd()}\n\n${incoming}`
-          : incoming
-        : incoming;
+    const isAppend = args.append === true;
+    const nextContent = isAppend
+      ? target.content.trimEnd()
+        ? `${target.content.trimEnd()}\n\n${incoming}`
+        : incoming
+      : incoming;
+
+    if (!isAppend && ctx.requireDestructiveConfirm && ctx.onPendingProposal) {
+      const proposal: AgentPendingProposal = {
+        id: `${target.id}-${Date.now()}`,
+        tool: 'update_note',
+        summary: `Replace content of [[${target.title}]]`,
+        noteId: target.id,
+        noteTitle: target.title,
+        nextContent,
+      };
+      ctx.onPendingProposal(proposal);
+      actionsLog.push({
+        tool: 'update_note',
+        summary: `Awaiting confirmation to overwrite [[${target.title}]]`,
+      });
+      return {
+        pendingConfirmation: true,
+        message: `Queued destructive overwrite of "${target.title}" for user confirmation in UI.`,
+      };
+    }
+
     const updated = ctx.updateNote(target.id, { content: nextContent });
     ctx.notes = ctx.notes.map((n) => (n.id === updated.id ? updated : n));
     actionsLog.push({
@@ -237,6 +319,59 @@ export function executeAgentToolCall(
       summary: `Updated [[${updated.title}]]`,
     });
     return { ok: true, id: updated.id, title: updated.title };
+  }
+
+  if (name === 'tag_note') {
+    if (!ctx.updateNote) {
+      return { error: 'Note tagging is unavailable in this context.' };
+    }
+    const target = findNoteByRef(ctx.notes, args.titleOrId);
+    if (!target) {
+      return { error: `Note "${args.titleOrId ?? ''}" not found.` };
+    }
+    const tag = String(args.tag ?? '').trim().replace(/^#/, '');
+    if (!tag) return { error: 'Tag cannot be empty.' };
+    const updated = ctx.updateNote(target.id, { category: tag });
+    ctx.notes = ctx.notes.map((n) => (n.id === updated.id ? updated : n));
+    actionsLog.push({
+      tool: 'tag_note',
+      summary: `Tagged [[${updated.title}]] as #${tag}`,
+    });
+    return { ok: true, id: updated.id, title: updated.title, category: tag };
+  }
+
+  if (name === 'delete_note') {
+    if (!ctx.deleteNote) {
+      return { error: 'Note deletion is unavailable in this context.' };
+    }
+    const target = findNoteByRef(ctx.notes, args.titleOrId);
+    if (!target) {
+      return { error: `Note "${args.titleOrId ?? ''}" not found.` };
+    }
+    if (ctx.requireDestructiveConfirm && ctx.onPendingProposal) {
+      ctx.onPendingProposal({
+        id: `${target.id}-${Date.now()}`,
+        tool: 'delete_note',
+        summary: `Delete [[${target.title}]]`,
+        noteId: target.id,
+        noteTitle: target.title,
+      });
+      actionsLog.push({
+        tool: 'delete_note',
+        summary: `Awaiting confirmation to delete [[${target.title}]]`,
+      });
+      return {
+        pendingConfirmation: true,
+        message: `Queued deletion of "${target.title}" for user confirmation in UI.`,
+      };
+    }
+    ctx.deleteNote(target.id);
+    ctx.notes = ctx.notes.filter((n) => n.id !== target.id);
+    actionsLog.push({
+      tool: 'delete_note',
+      summary: `Deleted [[${target.title}]]`,
+    });
+    return { ok: true, deletedId: target.id, title: target.title };
   }
 
   if (name === 'create_task') {
@@ -278,7 +413,10 @@ export function executeAgentToolCall(
     for (const note of ctx.notes) {
       const lines = note.content.split('\n');
       for (let idx = 0; idx < lines.length; idx += 1) {
-        if (/^\s*[-*]\s+\[[ xX]\]\s+/.test(lines[idx]) && lines[idx].toLowerCase().includes(needle)) {
+        if (
+          /^\s*[-*]\s+\[[ xX]\]\s+/.test(lines[idx]) &&
+          lines[idx].toLowerCase().includes(needle)
+        ) {
           const updated = ctx.toggleTaskAtLine(note.id, idx, completed);
           ctx.notes = ctx.notes.map((n) => (n.id === updated.id ? updated : n));
           actionsLog.push({
@@ -289,7 +427,9 @@ export function executeAgentToolCall(
         }
       }
     }
-    return { error: `No checklist task matching "${args.taskText ?? ''}" was found.` };
+    return {
+      error: `No checklist task matching "${args.taskText ?? ''}" was found.`,
+    };
   }
 
   return { error: `Unknown tool "${name}".` };

@@ -12,6 +12,9 @@ import {
   stripMarkdownForSpeech,
 } from '../services/contentCompilers';
 import { createLaxDb } from '../db/laxDb';
+import { createEmptyDatabase, migrateDatabase } from '../db/schema';
+import { executeAgentToolCall } from '../services/aiTools';
+import { HybridMarkdownEditor } from '../editor/HybridMarkdownEditor';
 import type { IVaultStorageAdapter } from '../storage/adapter';
 import type { AttachmentRecord } from '../types/lax';
 import { parseMarkdownBlocks, serializeTableToMarkdown } from '../editor/blockParser';
@@ -227,7 +230,7 @@ describe('Beta Test Report Verification Suite (v1.2.0)', () => {
     await dbApi.flushPersistence();
     expect(idbAttachments.size).toBe(0);
 
-    dbApi.vaultSecurity.disable();
+    await dbApi.vaultSecurity.disable();
     await dbApi.flushPersistence();
     expect(idbAttachments.has('att-99')).toBe(true);
 
@@ -337,5 +340,108 @@ describe('Beta Test Report Verification Suite (v1.2.0)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('migrates retired AI model IDs to production defaults and queues destructive AI proposals cleanly', () => {
+    const legacyDb = createEmptyDatabase();
+    legacyDb.profile.aiProvider = {
+      provider: 'gemini',
+      endpoint: AI_PROVIDER_PRESETS.gemini.defaultEndpoint,
+      apiKey: 'AIza-demo',
+      model: 'gemini-4-hydrogen',
+    };
+    const migrated = migrateDatabase(legacyDb);
+    expect(migrated.profile.aiProvider?.model).toBe('gemini-2.5-flash');
+
+    const dbApi = createLaxDb(window.localStorage, null);
+    const created = dbApi.notesRepo.create({
+      title: 'Protected Spec',
+      content: 'Important architecture decisions',
+    });
+    const proposals: Array<{ tool: string; noteId: string }> = [];
+    const logs: AgentToolExecutionLog[] = [];
+    const result = executeAgentToolCall(
+      'delete_note',
+      { titleOrId: 'Protected Spec' },
+      {
+        notes: dbApi.notesRepo.list(),
+        requireDestructiveConfirm: true,
+        onPendingProposal: (p) => proposals.push(p),
+        deleteNote: (id) => dbApi.notesRepo.delete(id),
+      },
+      logs,
+    );
+
+    expect(result.pendingConfirmation).toBe(true);
+    expect(proposals).toHaveLength(1);
+    expect(proposals[0].tool).toBe('delete_note');
+    expect(dbApi.notesRepo.getById(created.id)).not.toBeNull();
+  });
+
+  it('falls back cleanly without tools when an OpenAI-compatible server rejects function declarations', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        statusText: 'Bad Request',
+        text: async () => 'model does not support tools',
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          choices: [{ message: { content: 'Fallback response ok' } }],
+        }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const dbApi = createLaxDb(window.localStorage, null);
+    const reply = await askLaxAi({
+      prompt: 'Summarize locally',
+      notes: [],
+      config: {
+        provider: 'ollama',
+        endpoint: AI_PROVIDER_PRESETS.ollama.defaultEndpoint,
+        apiKey: '',
+        model: 'llama3.3',
+      },
+      toolContext: { notes: dbApi.notesRepo.list() },
+    });
+
+    expect(reply).toBe('Fallback response ok');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('catches oversized attachments in HybridMarkdownEditor with an inline alert instead of crashing', async () => {
+    render(
+      <HybridMarkdownEditor
+        value=""
+        onChange={() => {}}
+        allNotes={[]}
+        attachments={[]}
+        onAddAttachment={() => {
+          throw new Error('Should not be called');
+        }}
+        onOpenWikilink={() => {}}
+        onCreateWikilinkNote={() => {
+          throw new Error('Unused');
+        }}
+      />,
+    );
+
+    const fileInput = document.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+    const hugeFile = {
+      name: 'raw-4k.mp4',
+      type: 'video/mp4',
+      size: 20 * 1024 * 1024,
+    };
+    await act(async () => {
+      fireEvent.change(fileInput, { target: { files: [hugeFile] } });
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/exceeds the 15 MB/i);
   });
 });

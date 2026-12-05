@@ -220,7 +220,7 @@ export function createVaultSecurityController(deps: VaultSecurityDeps) {
       }
     },
 
-    disable(): void {
+    async disable(): Promise<void> {
       const current = deps.readCurrent();
       persistMeta(null);
       if (
@@ -235,9 +235,9 @@ export function createVaultSecurityController(deps: VaultSecurityDeps) {
           }
         };
         if (deps.enqueueOp) {
-          void deps.enqueueOp(restoreOp);
+          await deps.enqueueOp(restoreOp);
         } else {
-          void restoreOp();
+          await restoreOp();
         }
       }
       deps.setMemoryState({ cachedDb: current, key: null, locked: false });

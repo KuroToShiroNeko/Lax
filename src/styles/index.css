@@ -81,6 +81,7 @@ html[data-theme='light'] .lax-minimal-stage .text-white {
   color: #ffffff !important;
 }
 
+html[data-theme='light'] .text-zinc-100,
 html[data-theme='light'] .text-zinc-200,
 html[data-theme='light'] .text-zinc-300 {
   color: #27272a !important;
@@ -98,16 +99,20 @@ html[data-theme='light'] .placeholder\:text-zinc-500::placeholder {
 }
 
 html[data-theme='light'] .text-red-200,
-html[data-theme='light'] .text-red-300 {
+html[data-theme='light'] .text-red-300,
+html[data-theme='light'] .text-red-400 {
   color: #b91c1c !important;
 }
 
 html[data-theme='light'] .text-emerald-200,
+html[data-theme='light'] .text-emerald-300,
+html[data-theme='light'] .text-emerald-400,
 html[data-theme='light'] .text-emerald-100 {
   color: #047857 !important;
 }
 
-html[data-theme='light'] .text-amber-100 {
+html[data-theme='light'] .text-amber-100,
+html[data-theme='light'] .text-amber-300 {
   color: #b45309 !important;
 }
 
@@ -125,7 +130,8 @@ html[data-theme='light'] .glass-pill {
 html[data-theme='light'] .bg-zinc-950,
 html[data-theme='light'] .bg-zinc-950\/95,
 html[data-theme='light'] .bg-zinc-950\/90,
-html[data-theme='light'] .bg-zinc-900 {
+html[data-theme='light'] .bg-zinc-900,
+html[data-theme='light'] .bg-zinc-800 {
   background-color: #ffffff !important;
   color: #111111 !important;
 }

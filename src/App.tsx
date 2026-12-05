@@ -222,32 +222,24 @@ function LaxWorkspace() {
     },
   });
 
+  const backActionRef = useRef<() => void>(() => {});
+  backActionRef.current = () => {
+    if (commandPaletteOpen) setCommandPaletteOpen(false);
+    else if (shortcutsOpen) setShortcutsOpen(false);
+    else if (quickCaptureOpen) setQuickCaptureOpen(false);
+    else if (folderModalOpen) setFolderModalOpen(false);
+    else if (notificationsOpen) setNotificationsOpen(false);
+    else if (settingsOpen) setSettingsOpen(false);
+    else if (graphOpen) setGraphOpen(false);
+    else if (editorOpen) setEditorOpen(false);
+    else if (subView !== 'none') setSubView('none');
+    else if (activeTab !== 'home') setActiveTab('home');
+    else void minimizeLaxApp();
+  };
+
   useEffect(() => {
-    return subscribeHardwareBackPressed(() => {
-      if (commandPaletteOpen) setCommandPaletteOpen(false);
-      else if (shortcutsOpen) setShortcutsOpen(false);
-      else if (quickCaptureOpen) setQuickCaptureOpen(false);
-      else if (folderModalOpen) setFolderModalOpen(false);
-      else if (notificationsOpen) setNotificationsOpen(false);
-      else if (settingsOpen) setSettingsOpen(false);
-      else if (graphOpen) setGraphOpen(false);
-      else if (editorOpen) setEditorOpen(false);
-      else if (subView !== 'none') setSubView('none');
-      else if (activeTab !== 'home') setActiveTab('home');
-      else void minimizeLaxApp();
-    });
-  }, [
-    commandPaletteOpen,
-    shortcutsOpen,
-    quickCaptureOpen,
-    folderModalOpen,
-    notificationsOpen,
-    settingsOpen,
-    graphOpen,
-    editorOpen,
-    subView,
-    activeTab,
-  ]);
+    return subscribeHardwareBackPressed(() => backActionRef.current());
+  }, []);
 
   if (vaultLocked) {
     return (

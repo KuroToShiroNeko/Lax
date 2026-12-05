@@ -6,7 +6,7 @@ interface VaultSecurityPanelProps {
   security: VaultSecurityConfig | null | undefined;
   onEnableLock: (pin: string, encryptAtRest: boolean) => Promise<void>;
   onLockNow: () => void;
-  onDisableLock: () => void;
+  onDisableLock: () => Promise<void>;
   onStatus: (message: string) => void;
   onError: (message: string) => void;
 }
@@ -61,9 +61,17 @@ export function VaultSecurityPanel({
             </button>
             <button
               type="button"
-              onClick={() => {
-                onDisableLock();
-                onStatus('Vault Lock disabled.');
+              onClick={async () => {
+                try {
+                  await onDisableLock();
+                  onStatus('Vault Lock disabled.');
+                } catch (err) {
+                  onError(
+                    err instanceof Error
+                      ? err.message
+                      : 'Could not disable Vault Lock.',
+                  );
+                }
               }}
               className="py-2.5 glass-pill rounded-2xl text-xs font-medium text-red-300"
             >

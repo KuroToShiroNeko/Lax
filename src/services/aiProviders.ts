@@ -374,7 +374,7 @@ export async function callOpenAiCompatibleChat(
     });
   }
 
-  const enableTools = Boolean(params.toolContext && !params.imageAttachment);
+  let allowTools = Boolean(params.toolContext && !params.imageAttachment);
   const actionsLog = params.actionsLog ?? [];
 
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
@@ -382,7 +382,7 @@ export async function callOpenAiCompatibleChat(
       model: params.model.trim(),
       messages,
     };
-    if (enableTools) {
+    if (allowTools) {
       bodyObj.tools = LAX_AGENT_TOOLS.map((t) => ({
         type: 'function',
         function: {
@@ -393,28 +393,38 @@ export async function callOpenAiCompatibleChat(
       }));
     }
 
-    const payload = await fetchJsonOrThrow<{
+    let payload: {
       choices?: Array<{
         message?: {
           content?: string | null;
           tool_calls?: OpenAiToolCall[];
         };
       }>;
-    }>(
-      url,
-      {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(bodyObj),
-      },
-      `${params.providerLabel} request failed`,
-    );
+    };
+    try {
+      payload = await fetchJsonOrThrow(
+        url,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(bodyObj),
+        },
+        `${params.providerLabel} request failed`,
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (allowTools && /\b(400|422)\b/.test(msg) && /(tool|function)/i.test(msg)) {
+        allowTools = false;
+        continue;
+      }
+      throw err;
+    }
 
     const choiceMsg = payload.choices?.[0]?.message;
     const toolCalls = choiceMsg?.tool_calls ?? [];
 
     if (
-      enableTools &&
+      allowTools &&
       params.toolContext &&
       toolCalls.length > 0 &&
       round < MAX_TOOL_ROUNDS

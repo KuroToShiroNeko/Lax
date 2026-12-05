@@ -68,6 +68,8 @@ export function HybridMarkdownEditor({
 
   const [listening, setListening] = useState(false);
   const [editorError, setEditorError] = useState<string | null>(null);
+  const latestValueRef = useRef(value);
+  latestValueRef.current = value;
   const stopVoiceRef = useRef<(() => void) | null>(null);
   const sourceRef = useRef<HTMLTextAreaElement | null>(null);
   const appendRef = useRef<HTMLTextAreaElement | null>(null);
@@ -300,7 +302,8 @@ export function HybridMarkdownEditor({
     stopVoiceRef.current = startVoiceCapture({
       onTranscript: (text) => {
         if (mode === 'source') {
-          commit(value.trimEnd() ? `${value.trimEnd()} ${text}` : text, false);
+          const cur = latestValueRef.current;
+          commit(cur.trimEnd() ? `${cur.trimEnd()} ${text}` : text, false);
         } else {
           setQuickAppendText((prev) => (prev ? `${prev} ${text}` : text));
         }
