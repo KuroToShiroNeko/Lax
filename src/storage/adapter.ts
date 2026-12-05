@@ -8,5 +8,6 @@ export interface IVaultStorageAdapter {
   loadAttachments?(): Promise<AttachmentRecord[]>;
   saveAttachment?(attachment: AttachmentRecord): Promise<void>;
   deleteAttachment?(id: string): Promise<void>;
+  clearAttachments?(): Promise<void>;
   clearAll?(): Promise<void>;
 }

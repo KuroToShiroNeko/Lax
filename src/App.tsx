@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Capacitor } from '@capacitor/core';
-import { StatusBar, Style } from '@capacitor/status-bar';
 import { LaxDbProvider, useLaxDb } from './context/LaxDbContext';
+import { useAppEnvironment } from './hooks/useAppEnvironment';
 import { MobileShell } from './components/layout/MobileShell';
 import { FloatingTabBar } from './components/layout/FloatingTabBar';
 import { HomeView } from './views/HomeView';
@@ -99,32 +98,6 @@ function LaxWorkspace() {
     }
   }, []);
 
-  // Sync theme, font family, font size onto <html>
-  useEffect(() => {
-    const mode = db.profile.theme ?? 'dark';
-    const resolvedTheme =
-      mode === 'system'
-        ? window.matchMedia?.('(prefers-color-scheme: light)').matches
-          ? 'light'
-          : 'dark'
-        : mode;
-
-    document.documentElement.dataset.theme = resolvedTheme;
-    document.documentElement.dataset.fontSize = db.profile.fontSize ?? 'md';
-    document.documentElement.dataset.fontFamily =
-      db.profile.fontFamily ?? 'sans';
-
-    if (Capacitor.isNativePlatform()) {
-      StatusBar.setOverlaysWebView({ overlay: false }).catch(() => undefined);
-      StatusBar.setStyle({
-        style: resolvedTheme === 'light' ? Style.Light : Style.Dark,
-      }).catch(() => undefined);
-      StatusBar.setBackgroundColor({
-        color: resolvedTheme === 'light' ? '#f4f4f6' : '#000000',
-      }).catch(() => undefined);
-    }
-  }, [db.profile.theme, db.profile.fontSize, db.profile.fontFamily]);
-
   const openCreateNote = useCallback(() => {
     setEditingNote(null);
     setEditorOpen(true);
@@ -221,54 +194,22 @@ function LaxWorkspace() {
     [activeNotes, createNote],
   );
 
-  // Global Keyboard Shortcuts
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (vaultLocked) return;
-      const mod = e.metaKey || e.ctrlKey;
-      const target = e.target as HTMLElement | null;
-      const inInput =
-        target?.tagName === 'INPUT' ||
-        target?.tagName === 'TEXTAREA' ||
-        target?.tagName === 'SELECT';
-
-      if (mod && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setCommandPaletteOpen((v) => !v);
-        return;
-      }
-      if (mod && e.shiftKey && e.key.toLowerCase() === 'n') {
-        e.preventDefault();
-        setQuickCaptureOpen(true);
-        return;
-      }
-      if (mod && e.key.toLowerCase() === 'd') {
-        e.preventDefault();
-        openDailyNote();
-        return;
-      }
-      if (!inInput && e.key === '?') {
-        e.preventDefault();
-        setShortcutsOpen((v) => !v);
-        return;
-      }
-      if (e.key === 'Escape') {
-        if (commandPaletteOpen) setCommandPaletteOpen(false);
-        else if (quickCaptureOpen) setQuickCaptureOpen(false);
-        else if (shortcutsOpen) setShortcutsOpen(false);
-        else if (graphOpen) setGraphOpen(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [
+  useAppEnvironment({
+    theme: db.profile.theme,
+    fontSize: db.profile.fontSize,
+    fontFamily: db.profile.fontFamily,
     vaultLocked,
-    commandPaletteOpen,
-    quickCaptureOpen,
-    shortcutsOpen,
-    graphOpen,
-    openDailyNote,
-  ]);
+    onToggleCommandPalette: () => setCommandPaletteOpen((v) => !v),
+    onOpenQuickCapture: () => setQuickCaptureOpen(true),
+    onOpenDailyNote: openDailyNote,
+    onToggleShortcuts: () => setShortcutsOpen((v) => !v),
+    onEscapeTopModal: () => {
+      if (commandPaletteOpen) setCommandPaletteOpen(false);
+      else if (quickCaptureOpen) setQuickCaptureOpen(false);
+      else if (shortcutsOpen) setShortcutsOpen(false);
+      else if (graphOpen) setGraphOpen(false);
+    },
+  });
 
   if (vaultLocked) {
     return (

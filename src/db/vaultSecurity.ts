@@ -28,6 +28,7 @@ export interface VaultSecurityDeps {
     key: CryptoKey | null;
     locked: boolean;
   };
+  enqueueOp?: (op: () => Promise<void>) => Promise<void>;
 }
 
 export function createVaultSecurityController(deps: VaultSecurityDeps) {
@@ -67,6 +68,15 @@ export function createVaultSecurityController(deps: VaultSecurityDeps) {
           encryptAtRest,
         },
       });
+
+      if (encryptAtRest && deps.adapter?.clearAttachments) {
+        const clear = () => deps.adapter!.clearAttachments!();
+        if (deps.enqueueOp) {
+          void deps.enqueueOp(clear);
+        } else {
+          await clear();
+        }
+      }
     },
 
     async unlock(passphrase: string): Promise<boolean> {

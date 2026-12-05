@@ -222,4 +222,44 @@ describe('laxDb', () => {
     expect(unlocked).toBe(true);
     expect(db.read().notes[0]?.title).toBe('Private Entry');
   });
+
+  it('purges plaintext IDB attachments when enabling encryptAtRest and blocks unencrypted attachment writes afterward', async () => {
+    const storedAtts = new Map<string, string>();
+    const adapter = {
+      name: 'mock-att-idb',
+      async loadVault() {
+        return null;
+      },
+      async saveVault() {},
+      async saveAttachment(att: { id: string; dataBase64: string }) {
+        storedAtts.set(att.id, att.dataBase64);
+      },
+      async clearAttachments() {
+        storedAtts.clear();
+      },
+    };
+
+    const db = createLaxDb(createMemoryStorage(), adapter);
+    const first = db.attachmentsRepo.add({
+      name: 'before-lock.pdf',
+      mimeType: 'application/pdf',
+      size: 10,
+      dataBase64: 'cGxhaW50ZXh0',
+    });
+    await db.flushPersistence();
+    expect(storedAtts.has(first.id)).toBe(true);
+
+    await db.vaultSecurity.enable('pass-1234', true);
+    await db.flushPersistence();
+    expect(storedAtts.size).toBe(0);
+
+    const second = db.attachmentsRepo.add({
+      name: 'after-lock.pdf',
+      mimeType: 'application/pdf',
+      size: 12,
+      dataBase64: 'c2VjcmV0',
+    });
+    await db.flushPersistence();
+    expect(storedAtts.has(second.id)).toBe(false);
+  });
 });

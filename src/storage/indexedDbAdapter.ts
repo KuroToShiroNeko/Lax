@@ -150,6 +150,28 @@ export class IndexedDbStorageAdapter implements IVaultStorageAdapter {
     });
   }
 
+  async clearAttachments(): Promise<void> {
+    const idb = await openIdb();
+    if (!idb) return;
+    return new Promise((resolve) => {
+      try {
+        const tx = idb.transaction(STORE_ATTACHMENTS, 'readwrite');
+        tx.objectStore(STORE_ATTACHMENTS).clear();
+        tx.oncomplete = () => {
+          idb.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          idb.close();
+          resolve();
+        };
+      } catch {
+        idb.close();
+        resolve();
+      }
+    });
+  }
+
   async clearAll(): Promise<void> {
     const idb = await openIdb();
     if (!idb) return;

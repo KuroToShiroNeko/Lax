@@ -233,7 +233,7 @@ public final class LaxWidgetStore {
                 .edit()
                 .putString(KEY_SNAPSHOT_JSON, root.toString())
                 .putString(KEY_PENDING_TOGGLES, filtered.toString())
-                .apply();
+                .commit();
             return true;
         } catch (Exception ignored) {
             return false;
@@ -267,7 +267,7 @@ public final class LaxWidgetStore {
                     ? AUTO_DAILY_SENTINEL
                     : noteIdOrSentinel
             )
-            .apply();
+            .commit();
     }
 
     public static synchronized String getPinnedNoteId(
@@ -298,7 +298,7 @@ public final class LaxWidgetStore {
         prefs(context)
             .edit()
             .putString(KEY_PENDING_LAUNCH, action.toString())
-            .apply();
+            .commit();
     }
 
     public static synchronized JSONObject consumePendingLaunchAction(
