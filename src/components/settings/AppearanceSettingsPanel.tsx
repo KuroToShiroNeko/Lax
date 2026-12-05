@@ -109,7 +109,7 @@ export function AppearanceSettingsPanel({
             checked={startupAnimation}
             onChange={(e) => onStartupAnimationChange(e.target.checked)}
           />
-          3D Opening Sequence
+          Opening Animation
         </label>
         {onReplayIntro && (
           <button

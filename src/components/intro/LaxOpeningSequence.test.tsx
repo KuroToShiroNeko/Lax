@@ -5,7 +5,6 @@ import { LaxOpeningSequence } from './LaxOpeningSequence';
 describe('LaxOpeningSequence', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   });
 
   afterEach(() => {
@@ -13,58 +12,43 @@ describe('LaxOpeningSequence', () => {
     vi.restoreAllMocks();
   });
 
-  it('progresses through emerge -> hero -> portal and invokes onComplete', () => {
+  it('progresses calmly through closed -> open -> exit and invokes onComplete', () => {
     const onComplete = vi.fn();
     render(<LaxOpeningSequence onComplete={onComplete} />);
 
     const stage = screen.getByRole('region', {
       name: 'Lax opening animation',
     });
-    expect(stage).toHaveAttribute('data-phase', 'emerge');
+    expect(stage).toHaveAttribute('data-phase', 'closed');
     expect(onComplete).not.toHaveBeenCalled();
 
     act(() => {
-      vi.advanceTimersByTime(350);
+      vi.advanceTimersByTime(170);
     });
-    expect(stage).toHaveAttribute('data-phase', 'hero');
-
-    // Interactive 3D tilt responds cleanly to pointer coordinates
-    vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue({
-      left: 0,
-      top: 0,
-      width: 400,
-      height: 800,
-      right: 400,
-      bottom: 800,
-      x: 0,
-      y: 0,
-      toJSON: () => ({}),
-    });
-    fireEvent.pointerMove(stage, { clientX: 300, clientY: 200 });
-    expect(stage.getAttribute('data-tilt')).not.toBe('0,0');
+    expect(stage).toHaveAttribute('data-phase', 'open');
 
     act(() => {
-      vi.advanceTimersByTime(1000);
+      vi.advanceTimersByTime(820);
     });
-    expect(stage).toHaveAttribute('data-phase', 'portal');
+    expect(stage).toHaveAttribute('data-phase', 'exit');
 
     act(() => {
-      vi.advanceTimersByTime(550);
+      vi.advanceTimersByTime(320);
     });
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it('supports instant skip via Skip button and Escape key without duplicate calls', () => {
+  it('supports instant skip via tap, Skip button, and Escape key without duplicate calls', () => {
     const onComplete = vi.fn();
     render(<LaxOpeningSequence onComplete={onComplete} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Skip intro' }));
     expect(
       screen.getByRole('region', { name: 'Lax opening animation' }),
-    ).toHaveAttribute('data-phase', 'portal');
+    ).toHaveAttribute('data-phase', 'exit');
 
     act(() => {
-      vi.advanceTimersByTime(200);
+      vi.advanceTimersByTime(150);
     });
     expect(onComplete).toHaveBeenCalledTimes(1);
 
@@ -78,7 +62,7 @@ describe('LaxOpeningSequence', () => {
     unmount();
 
     act(() => {
-      vi.advanceTimersByTime(3000);
+      vi.advanceTimersByTime(2000);
     });
     expect(onComplete).not.toHaveBeenCalled();
   });
@@ -103,10 +87,10 @@ describe('LaxOpeningSequence', () => {
 
     expect(
       screen.getByRole('region', { name: 'Lax opening animation' }),
-    ).toHaveAttribute('data-phase', 'hero');
+    ).toHaveAttribute('data-phase', 'open');
 
     act(() => {
-      vi.advanceTimersByTime(360);
+      vi.advanceTimersByTime(330);
     });
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
