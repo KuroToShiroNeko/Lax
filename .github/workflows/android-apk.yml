@@ -59,9 +59,9 @@ jobs:
       - name: Publish Latest APK Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest
-          name: Lax Android APK (Latest)
+          tag_name: v0.1.0
+          name: Lax Android APK (v0.1.0)
           files: Lax.apk
-          prerelease: true
+          prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
