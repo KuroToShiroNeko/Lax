@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { searchNotes, semanticSearchNotes } from './searchEngine';
+import { VaultSearchIndex } from './vaultIndex';
 import type { FolderRecord, NoteRecord } from '../types/lax';
 
 function makeNote(i: number, overrides: Partial<NoteRecord> = {}): NoteRecord {
@@ -105,5 +106,52 @@ describe('searchEngine', () => {
       query: 'bell photon quantum',
     });
     expect(semanticHits[0]?.note.id).toBe('id-777');
+  });
+
+  it('indexes 5,000 notes incrementally and executes indexed queries in under 50ms', () => {
+    const index = new VaultSearchIndex();
+    const fiveThousandNotes: NoteRecord[] = Array.from(
+      { length: 5000 },
+      (_, i) =>
+        makeNote(i, {
+          title: i === 4321 ? 'Distributed Consensus Notes' : `Log Entry ${i}`,
+          content:
+            i === 4321
+              ? 'Raft leader election and log replication #systems/consensus\n- [ ] Verify snapshots'
+              : `Daily engineering memo ${i} covering sprints and planning #ops/daily`,
+          updatedAt: `2026-12-05T00:${String(i % 60).padStart(2, '0')}:00.000Z`,
+        }),
+    );
+
+    index.sync(fiveThousandNotes, []);
+
+    const t0 = performance.now();
+    const hits = searchNotes({
+      notes: fiveThousandNotes,
+      folders: [],
+      rawQuery: 'tag:#systems/consensus is:task raft replication',
+      index,
+    });
+    const elapsedMs = performance.now() - t0;
+
+    expect(hits.map((h) => h.note.id)).toEqual(['id-4321']);
+    expect(elapsedMs).toBeLessThan(50);
+
+    // Incremental update of 1 note
+    const mutated = [...fiveThousandNotes];
+    mutated[10] = makeNote(10, {
+      title: 'Updated Byzantine Paper',
+      content: 'PBFT consensus protocol #systems/consensus',
+      updatedAt: '2026-12-05T12:00:00.000Z',
+    });
+    index.sync(mutated, []);
+
+    const updatedHits = searchNotes({
+      notes: mutated,
+      folders: [],
+      rawQuery: 'pbft consensus',
+      index,
+    });
+    expect(updatedHits[0]?.note.id).toBe('id-10');
   });
 });

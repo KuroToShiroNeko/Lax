@@ -63,7 +63,7 @@ export function CommandPaletteModal({
   onCycleTheme,
   onExportZip,
 }: CommandPaletteModalProps) {
-  const { activeNotes, activeFolders, attachments } = useLaxDb();
+  const { activeNotes, activeFolders, attachments, vaultIndex } = useLaxDb();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -181,10 +181,11 @@ export function CommandPaletteModal({
       folders: activeFolders,
       attachments,
       rawQuery: query,
+      index: vaultIndex,
     })
       .slice(0, 8)
       .map((h) => h.note);
-  }, [activeNotes, activeFolders, attachments, query]);
+  }, [activeNotes, activeFolders, attachments, query, vaultIndex]);
 
   const totalItems = matchingNotes.length + matchingCommands.length;
 

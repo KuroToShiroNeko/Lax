@@ -16,6 +16,8 @@ export function DatabaseView({ onOpenNote }: DatabaseViewProps) {
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [sortBy, setSortBy] = useState<SortKey>('updatedAt');
   const [sortAsc, setSortAsc] = useState(false);
+  const [tableLimit, setTableLimit] = useState(50);
+  const [boardLimit, setBoardLimit] = useState(30);
 
   const folderNameById = useMemo(
     () => new Map(activeFolders.map((f) => [f.id, f.name])),
@@ -167,7 +169,7 @@ export function DatabaseView({ onOpenNote }: DatabaseViewProps) {
                 </tr>
               </thead>
               <tbody>
-                {filteredSortedNotes.map((note) => {
+                {filteredSortedNotes.slice(0, tableLimit).map((note) => {
                   const statusVal =
                     typeof note.properties?.Status === 'string'
                       ? note.properties.Status
@@ -224,6 +226,17 @@ export function DatabaseView({ onOpenNote }: DatabaseViewProps) {
                 })}
               </tbody>
             </table>
+            {filteredSortedNotes.length > tableLimit && (
+              <div className="p-3 flex justify-center border-t border-white/5">
+                <button
+                  type="button"
+                  onClick={() => setTableLimit((n) => n + 50)}
+                  className="px-4 py-1.5 glass-pill rounded-full text-[11px] text-zinc-300 hover:text-white"
+                >
+                  Show more ({filteredSortedNotes.length - tableLimit} remaining)
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="flex gap-3 overflow-x-auto hide-scrollbar pb-2">
@@ -250,7 +263,7 @@ export function DatabaseView({ onOpenNote }: DatabaseViewProps) {
                     </span>
                   </div>
                   <div className="space-y-2">
-                    {colNotes.map((note) => (
+                    {colNotes.slice(0, boardLimit).map((note) => (
                       <div
                         key={note.id}
                         className="glass-pill rounded-2xl p-3 space-y-2"
@@ -284,6 +297,15 @@ export function DatabaseView({ onOpenNote }: DatabaseViewProps) {
                         </select>
                       </div>
                     ))}
+                    {colNotes.length > boardLimit && (
+                      <button
+                        type="button"
+                        onClick={() => setBoardLimit((n) => n + 30)}
+                        className="w-full py-1.5 glass-pill rounded-xl text-[10px] text-zinc-300 hover:text-white"
+                      >
+                        Show more ({colNotes.length - boardLimit})
+                      </button>
+                    )}
                   </div>
                 </div>
               );

@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { X, ZoomIn, ZoomOut } from 'lucide-react';
 import type { NoteRecord } from '../../types/lax';
 import { extractWikilinks, getAllNoteTags } from '../../markdown/parsers';
 
@@ -10,77 +10,209 @@ interface KnowledgeGraphModalProps {
   onSelectNote: (note: NoteRecord) => void;
 }
 
+interface GraphNode {
+  id: string;
+  label: string;
+  kind: 'note' | 'tag';
+  x: number;
+  y: number;
+  degree: number;
+  note?: NoteRecord;
+}
+
+interface GraphEdge {
+  sourceIdx: number;
+  targetIdx: number;
+  kind: 'link' | 'tag';
+}
+
+const MAX_RENDERED_NOTES = 180;
+
 export function KnowledgeGraphModal({
   open,
   notes,
   onClose,
   onSelectNote,
 }: KnowledgeGraphModalProps) {
-  const graph = useMemo(() => {
-    const active = notes.filter((n) => !n.deletedAt);
-    const width = 360;
-    const height = 360;
-    const cx = width / 2;
-    const cy = height / 2;
-    const radius = Math.min(130, Math.max(60, active.length * 16));
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [showTagHubs, setShowTagHubs] = useState(true);
+  const dragRef = useRef<{ active: boolean; x: number; y: number; moved: boolean }>({
+    active: false,
+    x: 0,
+    y: 0,
+    moved: false,
+  });
 
-    const noteNodes = active.map((note, idx) => {
+  /**
+   * Builds an O(N * T) bipartite graph (wikilinks + optional tag hubs) capped to
+   * MAX_RENDERED_NOTES so 10,000-note vaults never run O(N^2) loops or stall SVG DOM.
+   */
+  const graph = useMemo(() => {
+    const active = notes.filter((n) => !n.deletedAt).slice(0, MAX_RENDERED_NOTES);
+    const nodes: GraphNode[] = [];
+    const edges: GraphEdge[] = [];
+    const noteIdxById = new Map<string, number>();
+    const noteIdxByTitle = new Map<string, number>();
+
+    const cx = 190;
+    const cy = 200;
+    const noteRadius = Math.min(140, Math.max(60, active.length * 14));
+
+    active.forEach((note, idx) => {
       const angle = (2 * Math.PI * idx) / Math.max(1, active.length);
-      return {
+      const nodeIdx = nodes.length;
+      nodes.push({
         id: note.id,
         label: note.title,
-        x: cx + (active.length === 1 ? 0 : radius * Math.cos(angle)),
-        y: cy + (active.length === 1 ? 0 : radius * Math.sin(angle)),
+        kind: 'note',
+        x: cx + (active.length === 1 ? 0 : noteRadius * Math.cos(angle)),
+        y: cy + (active.length === 1 ? 0 : noteRadius * Math.sin(angle)),
+        degree: 0,
         note,
-      };
+      });
+      noteIdxById.set(note.id, nodeIdx);
+      noteIdxByTitle.set(note.title.trim().toLowerCase(), nodeIdx);
     });
 
-    const byTitle = new Map(
-      noteNodes.map((n) => [n.label.trim().toLowerCase(), n]),
-    );
-    const byId = new Map(noteNodes.map((n) => [n.id, n]));
-
-    const edges: Array<{ x1: number; y1: number; x2: number; y2: number; kind: 'link' | 'tag' }> =
-      [];
-
-    for (const src of noteNodes) {
-      for (const link of extractWikilinks(src.note.content)) {
-        const target =
-          byTitle.get(link.target.toLowerCase()) ?? byId.get(link.target);
-        if (target && target.id !== src.id) {
-          edges.push({
-            x1: src.x,
-            y1: src.y,
-            x2: target.x,
-            y2: target.y,
-            kind: 'link',
-          });
+    // O(N * L) wikilink edges
+    for (let i = 0; i < active.length; i += 1) {
+      const srcIdx = noteIdxById.get(active[i].id)!;
+      for (const link of extractWikilinks(active[i].content)) {
+        const targetIdx =
+          noteIdxByTitle.get(link.target.toLowerCase()) ??
+          noteIdxById.get(link.target);
+        if (targetIdx !== undefined && targetIdx !== srcIdx) {
+          edges.push({ sourceIdx: srcIdx, targetIdx, kind: 'link' });
+          nodes[srcIdx].degree += 1;
+          nodes[targetIdx].degree += 1;
         }
       }
     }
 
-    // Shared tag subtle connections
-    for (let i = 0; i < noteNodes.length; i += 1) {
-      const tagsA = new Set(getAllNoteTags(noteNodes[i].note));
-      if (tagsA.size === 0) continue;
-      for (let j = i + 1; j < noteNodes.length; j += 1) {
-        const tagsB = getAllNoteTags(noteNodes[j].note);
-        if (tagsB.some((t) => tagsA.has(t))) {
-          edges.push({
-            x1: noteNodes[i].x,
-            y1: noteNodes[i].y,
-            x2: noteNodes[j].x,
-            y2: noteNodes[j].y,
-            kind: 'tag',
-          });
+    // O(N * T) bipartite tag-hub edges (eliminates O(N^2) pairwise note checks)
+    if (showTagHubs) {
+      const tagMap = new Map<string, number[]>();
+      for (const note of active) {
+        const nIdx = noteIdxById.get(note.id)!;
+        for (const tag of getAllNoteTags(note)) {
+          const list = tagMap.get(tag) ?? [];
+          list.push(nIdx);
+          tagMap.set(tag, list);
         }
       }
+
+      const multiNoteTags = Array.from(tagMap.entries())
+        .filter(([, ids]) => ids.length >= 2)
+        .slice(0, 40);
+
+      const hubRadius = Math.max(36, noteRadius * 0.45);
+      multiNoteTags.forEach(([tag, noteIdxs], tIdx) => {
+        const angle =
+          (2 * Math.PI * tIdx) / Math.max(1, multiNoteTags.length);
+        const hubIdx = nodes.length;
+        nodes.push({
+          id: `tag:${tag}`,
+          label: `#${tag}`,
+          kind: 'tag',
+          x: cx + hubRadius * Math.cos(angle),
+          y: cy + hubRadius * Math.sin(angle),
+          degree: noteIdxs.length,
+        });
+        for (const nIdx of noteIdxs) {
+          edges.push({ sourceIdx: nIdx, targetIdx: hubIdx, kind: 'tag' });
+          nodes[nIdx].degree += 1;
+        }
+      });
     }
 
-    return { width, height, noteNodes, edges };
-  }, [notes]);
+    return {
+      nodes,
+      edges,
+      totalNotes: notes.filter((n) => !n.deletedAt).length,
+    };
+  }, [notes, showTagHubs]);
+
+  useEffect(() => {
+    if (!open) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    const width = 380;
+    const height = 400;
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
+    ctx.save();
+    ctx.translate(width / 2 + pan.x, height / 2 + pan.y);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-190, -200);
+
+    for (const edge of graph.edges) {
+      const a = graph.nodes[edge.sourceIdx];
+      const b = graph.nodes[edge.targetIdx];
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.strokeStyle =
+        edge.kind === 'link'
+          ? 'rgba(167, 139, 250, 0.75)'
+          : 'rgba(255, 255, 255, 0.14)';
+      ctx.lineWidth = edge.kind === 'link' ? 1.5 : 0.8;
+      ctx.stroke();
+    }
+
+    ctx.font = '10px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+
+    for (const node of graph.nodes) {
+      const r =
+        node.kind === 'tag' ? 6 : Math.min(12, 6 + Math.sqrt(node.degree) * 2);
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = node.kind === 'tag' ? '#A78BFA' : '#FF8C69';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = node.kind === 'tag' ? '#C4B5FD' : '#E4E4E7';
+      ctx.fillText(node.label.slice(0, 16), node.x, node.y + r + 11);
+    }
+
+    ctx.restore();
+  }, [open, graph, zoom, pan]);
 
   if (!open) return null;
+
+  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (dragRef.current.moved) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const sx = ((e.clientX - rect.left) / rect.width) * 380;
+    const sy = ((e.clientY - rect.top) / rect.height) * 400;
+
+    const worldX = (sx - (190 + pan.x)) / zoom + 190;
+    const worldY = (sy - (200 + pan.y)) / zoom + 200;
+
+    for (const node of graph.nodes) {
+      if (node.kind !== 'note' || !node.note) continue;
+      const dist = Math.hypot(node.x - worldX, node.y - worldY);
+      if (dist <= 16) {
+        onClose();
+        onSelectNote(node.note);
+        return;
+      }
+    }
+  };
 
   return (
     <div
@@ -93,7 +225,11 @@ export function KnowledgeGraphModal({
         <div>
           <h2 className="text-base font-semibold text-white">Knowledge Graph</h2>
           <p className="text-[11px] text-zinc-500">
-            {graph.noteNodes.length} notes · {graph.edges.filter((e) => e.kind === 'link').length} links
+            {graph.nodes.filter((n) => n.kind === 'note').length}
+            {graph.totalNotes > MAX_RENDERED_NOTES
+              ? ` of ${graph.totalNotes}`
+              : ''}{' '}
+            notes · {graph.edges.filter((e) => e.kind === 'link').length} links
           </p>
         </div>
         <button
@@ -106,58 +242,69 @@ export function KnowledgeGraphModal({
         </button>
       </div>
 
+      <div className="flex items-center justify-between px-6 py-2.5 border-b border-white/5 text-xs">
+        <button
+          type="button"
+          onClick={() => setShowTagHubs((v) => !v)}
+          className={`px-3 py-1 rounded-full border text-[11px] ${
+            showTagHubs
+              ? 'nav-pill-purple text-white border-transparent'
+              : 'glass-pill text-zinc-300'
+          }`}
+        >
+          {showTagHubs ? 'Tag Hubs: On' : 'Tag Hubs: Off'}
+        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.max(0.4, z - 0.2))}
+            aria-label="Zoom out"
+            className="w-8 h-8 glass-pill rounded-full flex items-center justify-center text-white"
+          >
+            <ZoomOut className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.min(2.5, z + 0.2))}
+            aria-label="Zoom in"
+            className="w-8 h-8 glass-pill rounded-full flex items-center justify-center text-white"
+          >
+            <ZoomIn className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
       <div className="flex-1 flex flex-col items-center justify-center p-4 overflow-hidden">
-        {graph.noteNodes.length === 0 ? (
+        {graph.nodes.length === 0 ? (
           <p className="text-xs text-zinc-500">
             Create notes and link them with [[Note Title]] to see your graph.
           </p>
         ) : (
-          <svg
-            viewBox={`0 0 ${graph.width} ${graph.height}`}
-            className="w-full max-w-[380px] h-auto"
-          >
-            {graph.edges.map((edge, idx) => (
-              <line
-                key={idx}
-                x1={edge.x1}
-                y1={edge.y1}
-                x2={edge.x2}
-                y2={edge.y2}
-                stroke={edge.kind === 'link' ? '#A78BFA' : 'rgba(255,255,255,0.12)'}
-                strokeWidth={edge.kind === 'link' ? 1.5 : 1}
-                strokeDasharray={edge.kind === 'tag' ? '3 3' : undefined}
-              />
-            ))}
-            {graph.noteNodes.map((node) => (
-              <g
-                key={node.id}
-                onClick={() => {
-                  onClose();
-                  onSelectNote(node.note);
-                }}
-                className="cursor-pointer"
-              >
-                <circle
-                  cx={node.x}
-                  cy={node.y}
-                  r={10}
-                  fill="#FF8C69"
-                  stroke="#FFFFFF"
-                  strokeOpacity={0.35}
-                  strokeWidth={1.5}
-                />
-                <text
-                  x={node.x}
-                  y={node.y + 20}
-                  textAnchor="middle"
-                  fill="#E4E4E7"
-                  fontSize="9"
-                >
-                  {node.label.slice(0, 16)}
-                </text>
-              </g>
-            ))}
-          </svg>
+          <canvas
+            ref={canvasRef}
+            onClick={handleCanvasClick}
+            onPointerDown={(e) => {
+              dragRef.current = {
+                active: true,
+                x: e.clientX,
+                y: e.clientY,
+                moved: false,
+              };
+            }}
+            onPointerMove={(e) => {
+              if (!dragRef.current.active) return;
+              const dx = e.clientX - dragRef.current.x;
+              const dy = e.clientY - dragRef.current.y;
+              if (Math.hypot(dx, dy) > 3) dragRef.current.moved = true;
+              dragRef.current.x = e.clientX;
+              dragRef.current.y = e.clientY;
+              setPan((p) => ({ x: p.x + dx, y: p.y + dy }));
+            }}
+            onPointerUp={() => {
+              dragRef.current.active = false;
+            }}
+            className="w-full max-w-[380px] h-[400px] touch-none cursor-grab active:cursor-grabbing"
+          />
         )}
       </div>
     </div>

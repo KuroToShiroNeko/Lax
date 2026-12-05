@@ -3,7 +3,7 @@ import type {
   FolderRecord,
   NoteRecord,
 } from '../types/lax';
-import { extractTasksFromNote, getAllNoteTags } from '../markdown/parsers';
+import { tokenizeWords, VaultSearchIndex } from './vaultIndex';
 
 export interface ParsedSearchQuery {
   tags: string[];
@@ -23,6 +23,8 @@ export interface SearchHit {
   snippet: string;
   matchedFields: string[];
 }
+
+const sharedFallbackIndex = new VaultSearchIndex();
 
 export function parseSearchQuery(rawQuery: string): ParsedSearchQuery {
   const result: ParsedSearchQuery = {
@@ -108,41 +110,51 @@ export function searchNotes(params: {
   attachments?: AttachmentRecord[];
   rawQuery: string;
   nowMs?: number;
+  index?: VaultSearchIndex;
 }): SearchHit[] {
-  const { notes, folders, attachments = [], rawQuery, nowMs = Date.now() } = params;
+  const {
+    notes,
+    folders,
+    attachments = [],
+    rawQuery,
+    nowMs = Date.now(),
+    index,
+  } = params;
   const parsed = parseSearchQuery(rawQuery);
-  const folderNameMap = new Map(
-    folders.filter((f) => !f.deletedAt).map((f) => [f.id, f.name.toLowerCase()]),
-  );
-  const attachmentById = new Map(attachments.map((a) => [a.id, a]));
+  const activeIndex = index ?? sharedFallbackIndex;
+  if (!index) {
+    activeIndex.sync(notes, folders, attachments);
+  }
+
+  const entries =
+    parsed.textTerms.length > 0
+      ? activeIndex.getCandidateEntriesForTerms(parsed.textTerms)
+      : activeIndex.getAllEntries();
 
   const hits: SearchHit[] = [];
 
-  for (const note of notes) {
-    if (note.deletedAt) continue;
+  for (const entry of entries) {
+    const { note } = entry;
 
-    // Operator filters
     if (parsed.isPinned && !note.pinned) continue;
     if (parsed.isDaily && !note.isDaily) continue;
 
     if (parsed.folder) {
-      const fName = note.folderId ? folderNameMap.get(note.folderId) ?? '' : '';
+      const fName = activeIndex.getFolderName(note.folderId);
       if (!fName.includes(parsed.folder)) continue;
     }
 
-    const noteTags = getAllNoteTags(note).map((t) => t.toLowerCase());
     if (parsed.tags.length > 0) {
       const hasAll = parsed.tags.every((qt) =>
-        noteTags.some((nt) => nt === qt || nt.startsWith(`${qt}/`)),
+        entry.tagsLower.some((nt) => nt === qt || nt.startsWith(`${qt}/`)),
       );
       if (!hasAll) continue;
     }
 
     if (parsed.isTask || parsed.isOpenTask || parsed.isDoneTask) {
-      const tasks = extractTasksFromNote(note);
-      if (parsed.isTask && tasks.length === 0) continue;
-      if (parsed.isOpenTask && !tasks.some((t) => !t.checked)) continue;
-      if (parsed.isDoneTask && !tasks.some((t) => t.checked)) continue;
+      if (parsed.isTask && entry.tasks.length === 0) continue;
+      if (parsed.isOpenTask && !entry.tasks.some((t) => !t.checked)) continue;
+      if (parsed.isDoneTask && !entry.tasks.some((t) => t.checked)) continue;
     }
 
     if (parsed.updatedWithinDays !== null) {
@@ -161,29 +173,27 @@ export function searchNotes(params: {
       continue;
     }
 
-    const titleLower = note.title.toLowerCase();
-    const contentLower = note.content.toLowerCase();
-    const propsLower = JSON.stringify(note.properties ?? {}).toLowerCase();
-    const tagsLower = noteTags.join(' ');
-    const attTextLower = (note.attachmentIds ?? [])
-      .map((id) => attachmentById.get(id)?.extractedText ?? '')
-      .join(' ')
-      .toLowerCase();
-
+    const tagsJoined = entry.tagsLower.join(' ');
     let totalScore = 0;
     const matchedFields = new Set<string>();
     let allTermsMatched = true;
 
     for (const term of parsed.textTerms) {
-      const titleScore = fuzzySubsequenceScore(titleLower, term) * 3;
-      const tagScore = fuzzySubsequenceScore(tagsLower, term) * 2;
-      const propScore = propsLower.includes(term) ? 80 : 0;
-      const bodyScore = contentLower.includes(term)
+      const titleScore = fuzzySubsequenceScore(entry.titleLower, term) * 3;
+      const tagScore = fuzzySubsequenceScore(tagsJoined, term) * 2;
+      const propScore = entry.propsLower.includes(term) ? 80 : 0;
+      const bodyScore = entry.contentLower.includes(term)
         ? 100
-        : fuzzySubsequenceScore(contentLower.slice(0, 4000), term);
-      const attScore = attTextLower.includes(term) ? 70 : 0;
+        : fuzzySubsequenceScore(entry.contentLower.slice(0, 4000), term);
+      const attScore = entry.attTextLower.includes(term) ? 70 : 0;
 
-      const best = Math.max(titleScore, tagScore, propScore, bodyScore, attScore);
+      const best = Math.max(
+        titleScore,
+        tagScore,
+        propScore,
+        bodyScore,
+        attScore,
+      );
       if (best <= 0) {
         allTermsMatched = false;
         break;
@@ -199,9 +209,10 @@ export function searchNotes(params: {
     if (!allTermsMatched) continue;
 
     const firstTerm = parsed.textTerms[0] ?? '';
-    const snippetSource = matchedFields.has('attachment') && !contentLower.includes(firstTerm)
-      ? attTextLower
-      : note.content;
+    const snippetSource =
+      matchedFields.has('attachment') && !entry.contentLower.includes(firstTerm)
+        ? entry.attTextLower
+        : note.content;
 
     hits.push({
       note,
@@ -214,55 +225,29 @@ export function searchNotes(params: {
   return hits.sort((a, b) => b.score - a.score);
 }
 
-function tokenizeWords(text: string): string[] {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .split(/\s+/)
-    .filter((w) => w.length >= 2);
-}
-
 /**
- * Local TF-IDF cosine-similarity semantic search over notes & extracted attachments.
- * Runs 100% locally with zero network calls.
+ * Semantic TF-IDF cosine-similarity search powered by incremental VaultSearchIndex.
  */
 export function semanticSearchNotes(params: {
   notes: NoteRecord[];
   attachments?: AttachmentRecord[];
   query: string;
   limit?: number;
+  index?: VaultSearchIndex;
 }): SearchHit[] {
-  const { notes, attachments = [], query, limit = 8 } = params;
+  const { notes, attachments = [], query, limit = 8, index } = params;
   const queryTokens = tokenizeWords(query);
   if (queryTokens.length === 0) return [];
 
-  const activeNotes = notes.filter((n) => !n.deletedAt);
-  if (activeNotes.length === 0) return [];
-
-  const attachmentById = new Map(attachments.map((a) => [a.id, a]));
-  const docs = activeNotes.map((note) => {
-    const attText = (note.attachmentIds ?? [])
-      .map((id) => attachmentById.get(id)?.extractedText ?? '')
-      .join(' ');
-    const tokens = tokenizeWords(
-      `${note.title} ${note.title} ${note.category} ${note.content} ${attText}`,
-    );
-    const freq = new Map<string, number>();
-    for (const t of tokens) {
-      freq.set(t, (freq.get(t) ?? 0) + 1);
-    }
-    return { note, tokens, freq };
-  });
-
-  const df = new Map<string, number>();
-  for (const doc of docs) {
-    for (const term of doc.freq.keys()) {
-      df.set(term, (df.get(term) ?? 0) + 1);
-    }
+  const activeIndex = index ?? sharedFallbackIndex;
+  if (!index) {
+    activeIndex.sync(notes, [], attachments);
   }
 
-  const N = docs.length;
-  const idf = (term: string) => Math.log(1 + N / (1 + (df.get(term) ?? 0)));
+  const N = activeIndex.getDocumentCount();
+  if (N === 0) return [];
+  const idf = (term: string) =>
+    Math.log(1 + N / (1 + activeIndex.getDocFrequency(term)));
 
   const qFreq = new Map<string, number>();
   for (const t of queryTokens) qFreq.set(t, (qFreq.get(t) ?? 0) + 1);
@@ -277,10 +262,10 @@ export function semanticSearchNotes(params: {
   qNorm = Math.sqrt(qNorm) || 1;
 
   const scored: SearchHit[] = [];
-  for (const doc of docs) {
+  for (const entry of activeIndex.getAllEntries()) {
     let dot = 0;
     let dNorm = 0;
-    for (const [term, count] of doc.freq.entries()) {
+    for (const [term, count] of entry.tf.entries()) {
       const w = count * idf(term);
       dNorm += w * w;
       const qw = qVec.get(term);
@@ -290,9 +275,9 @@ export function semanticSearchNotes(params: {
     const similarity = dot / (qNorm * dNorm);
     if (similarity > 0.02) {
       scored.push({
-        note: doc.note,
+        note: entry.note,
         score: Math.round(similarity * 1000),
-        snippet: extractSnippet(doc.note.content, queryTokens[0]),
+        snippet: extractSnippet(entry.note.content, queryTokens[0]),
         matchedFields: ['semantic'],
       });
     }

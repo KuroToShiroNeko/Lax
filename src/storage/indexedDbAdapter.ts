@@ -4,11 +4,13 @@ import {
   isEncryptedEnvelope,
   type EncryptedEnvelope,
 } from './crypto';
-import type { LaxDatabase } from '../types/lax';
+import type { AttachmentRecord, LaxDatabase } from '../types/lax';
+import type { IVaultStorageAdapter } from './adapter';
 
 const IDB_NAME = 'lax-notes-idb';
-const IDB_VERSION = 1;
+const IDB_VERSION = 2;
 const STORE_KV = 'kv';
+const STORE_ATTACHMENTS = 'attachments';
 const KEY_MAIN_DB = 'main_db';
 
 function openIdb(): Promise<IDBDatabase | null> {
@@ -23,6 +25,9 @@ function openIdb(): Promise<IDBDatabase | null> {
         if (!db.objectStoreNames.contains(STORE_KV)) {
           db.createObjectStore(STORE_KV);
         }
+        if (!db.objectStoreNames.contains(STORE_ATTACHMENTS)) {
+          db.createObjectStore(STORE_ATTACHMENTS, { keyPath: 'id' });
+        }
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null);
@@ -32,59 +37,152 @@ function openIdb(): Promise<IDBDatabase | null> {
   });
 }
 
-export async function readFromIndexedDb(): Promise<string | EncryptedEnvelope | null> {
-  const idb = await openIdb();
-  if (!idb) return null;
-  return new Promise((resolve) => {
-    try {
-      const tx = idb.transaction(STORE_KV, 'readonly');
-      const store = tx.objectStore(STORE_KV);
-      const req = store.get(KEY_MAIN_DB);
-      req.onsuccess = () => {
-        idb.close();
-        resolve((req.result as string | EncryptedEnvelope | undefined) ?? null);
-      };
-      req.onerror = () => {
+export class IndexedDbStorageAdapter implements IVaultStorageAdapter {
+  readonly name = 'indexeddb';
+
+  async loadVault(): Promise<string | EncryptedEnvelope | null> {
+    const idb = await openIdb();
+    if (!idb) return null;
+    return new Promise((resolve) => {
+      try {
+        const tx = idb.transaction(STORE_KV, 'readonly');
+        const req = tx.objectStore(STORE_KV).get(KEY_MAIN_DB);
+        req.onsuccess = () => {
+          idb.close();
+          resolve((req.result as string | EncryptedEnvelope | undefined) ?? null);
+        };
+        req.onerror = () => {
+          idb.close();
+          resolve(null);
+        };
+      } catch {
         idb.close();
         resolve(null);
-      };
-    } catch {
-      idb.close();
-      resolve(null);
-    }
-  });
-}
+      }
+    });
+  }
 
-export async function writeToIndexedDb(
-  payload: string | EncryptedEnvelope,
-): Promise<boolean> {
-  const idb = await openIdb();
-  if (!idb) return false;
-  return new Promise((resolve) => {
-    try {
-      const tx = idb.transaction(STORE_KV, 'readwrite');
-      const store = tx.objectStore(STORE_KV);
-      store.put(payload, KEY_MAIN_DB);
-      tx.oncomplete = () => {
+  async saveVault(payload: string | EncryptedEnvelope): Promise<void> {
+    const idb = await openIdb();
+    if (!idb) return;
+    return new Promise((resolve) => {
+      try {
+        const tx = idb.transaction(STORE_KV, 'readwrite');
+        tx.objectStore(STORE_KV).put(payload, KEY_MAIN_DB);
+        tx.oncomplete = () => {
+          idb.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          idb.close();
+          resolve();
+        };
+      } catch {
         idb.close();
-        resolve(true);
-      };
-      tx.onerror = () => {
+        resolve();
+      }
+    });
+  }
+
+  async loadAttachments(): Promise<AttachmentRecord[]> {
+    const idb = await openIdb();
+    if (!idb) return [];
+    return new Promise((resolve) => {
+      try {
+        const tx = idb.transaction(STORE_ATTACHMENTS, 'readonly');
+        const req = tx.objectStore(STORE_ATTACHMENTS).getAll();
+        req.onsuccess = () => {
+          idb.close();
+          resolve((req.result as AttachmentRecord[] | undefined) ?? []);
+        };
+        req.onerror = () => {
+          idb.close();
+          resolve([]);
+        };
+      } catch {
         idb.close();
-        resolve(false);
-      };
-    } catch {
-      idb.close();
-      resolve(false);
-    }
-  });
+        resolve([]);
+      }
+    });
+  }
+
+  async saveAttachment(attachment: AttachmentRecord): Promise<void> {
+    const idb = await openIdb();
+    if (!idb) return;
+    return new Promise((resolve) => {
+      try {
+        const tx = idb.transaction(STORE_ATTACHMENTS, 'readwrite');
+        tx.objectStore(STORE_ATTACHMENTS).put(attachment);
+        tx.oncomplete = () => {
+          idb.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          idb.close();
+          resolve();
+        };
+      } catch {
+        idb.close();
+        resolve();
+      }
+    });
+  }
+
+  async deleteAttachment(id: string): Promise<void> {
+    const idb = await openIdb();
+    if (!idb) return;
+    return new Promise((resolve) => {
+      try {
+        const tx = idb.transaction(STORE_ATTACHMENTS, 'readwrite');
+        tx.objectStore(STORE_ATTACHMENTS).delete(id);
+        tx.oncomplete = () => {
+          idb.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          idb.close();
+          resolve();
+        };
+      } catch {
+        idb.close();
+        resolve();
+      }
+    });
+  }
+
+  async clearAll(): Promise<void> {
+    const idb = await openIdb();
+    if (!idb) return;
+    return new Promise((resolve) => {
+      try {
+        const tx = idb.transaction([STORE_KV, STORE_ATTACHMENTS], 'readwrite');
+        tx.objectStore(STORE_KV).clear();
+        tx.objectStore(STORE_ATTACHMENTS).clear();
+        tx.oncomplete = () => {
+          idb.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          idb.close();
+          resolve();
+        };
+      } catch {
+        idb.close();
+        resolve();
+      }
+    });
+  }
 }
 
 export async function serializeDatabaseForPersistence(
   db: LaxDatabase,
   encryptionKey: CryptoKey | null,
+  stripAttachmentsFromVaultBlob = false,
 ): Promise<string> {
-  const raw = JSON.stringify(db);
+  const payloadObj: LaxDatabase = stripAttachmentsFromVaultBlob
+    ? { ...db, attachments: [] }
+    : db;
+  const raw = JSON.stringify(payloadObj);
   if (!encryptionKey || !db.profile.vaultSecurity?.encryptAtRest) {
     return raw;
   }

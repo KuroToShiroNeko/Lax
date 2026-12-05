@@ -82,4 +82,29 @@ describe('Lax App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Board view' }));
     expect(screen.getAllByText('Unassigned').length).toBeGreaterThanOrEqual(1);
   });
+
+  it('excludes soft-deleted notes from FoldersView, NotesView, and AiView context chips', () => {
+    render(<App />);
+
+    // Create a note and assign it
+    fireEvent.click(screen.getByText('No notes yet'));
+    fireEvent.change(screen.getByPlaceholderText('Note title...'), {
+      target: { value: 'Temporary Scratchpad' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText('Temporary Scratchpad')).toBeInTheDocument();
+
+    // Open and delete it
+    fireEvent.click(screen.getByText('Temporary Scratchpad'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete note' }));
+
+    // Confirm gone from Home / NotesView / Lax AI context
+    expect(screen.queryByText('Temporary Scratchpad')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'My Notes' }));
+    expect(screen.queryByText('Temporary Scratchpad')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Lax AI' }));
+    expect(screen.queryByText('Temporary Scratchpad')).not.toBeInTheDocument();
+  });
 });

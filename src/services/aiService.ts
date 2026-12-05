@@ -147,6 +147,29 @@ function buildNotesContext(notes: NoteRecord[]): string {
 const SYSTEM_INSTRUCTION =
   'You are Lax AI, a local-first personal notes assistant. Answer strictly from the provided Notes Context when referencing the user\'s notes, and ALWAYS cite referenced notes inline using exact [[Note Title]] wikilinks.';
 
+const AI_REQUEST_TIMEOUT_MS = 30_000;
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = AI_REQUEST_TIMEOUT_MS,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error(
+        `AI request timed out after ${Math.round(timeoutMs / 1000)}s.`,
+      );
+    }
+    throw err;
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
 async function callGeminiGenerateContent(params: {
   endpoint: string;
   apiKey: string;
@@ -160,7 +183,7 @@ async function callGeminiGenerateContent(params: {
   const cleanModel = modelId.replace(/^models\//, '');
   const url = `${base}/models/${encodeURIComponent(cleanModel)}:generateContent`;
 
-  const response = await fetch(url, {
+  const response = await fetchWithTimeout(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -217,7 +240,7 @@ async function callAnthropicMessages(params: {
   const base = params.endpoint.trim().replace(/\/+$/, '');
   const url = base.endsWith('/messages') ? base : `${base}/messages`;
 
-  const response = await fetch(url, {
+  const response = await fetchWithTimeout(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -281,7 +304,7 @@ async function callOpenAiCompatibleChat(params: {
     headers.Authorization = `Bearer ${params.apiKey.trim()}`;
   }
 
-  const response = await fetch(url, {
+  const response = await fetchWithTimeout(url, {
     method: 'POST',
     headers,
     body: JSON.stringify({
@@ -380,7 +403,7 @@ export async function fetchAvailableModels(params: {
   }
 
   if (params.provider === 'gemini') {
-    const response = await fetch(`${base}/models`, {
+    const response = await fetchWithTimeout(`${base}/models`, {
       headers: { 'x-goog-api-key': apiKey },
     });
     if (!response.ok) {
@@ -413,7 +436,7 @@ export async function fetchAvailableModels(params: {
   }
 
   if (params.provider === 'anthropic') {
-    const response = await fetch(`${base}/models`, {
+    const response = await fetchWithTimeout(`${base}/models`, {
       headers: {
         'x-api-key': apiKey,
         'anthropic-version': '2023-06-01',
@@ -445,7 +468,7 @@ export async function fetchAvailableModels(params: {
   const headers: Record<string, string> = {};
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
-  const response = await fetch(modelsUrl, { headers });
+  const response = await fetchWithTimeout(modelsUrl, { headers });
   if (!response.ok) {
     const text = await response.text().catch(() => '');
     throw new Error(

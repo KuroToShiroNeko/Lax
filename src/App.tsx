@@ -21,6 +21,7 @@ import { CommandPaletteModal } from './components/modals/CommandPaletteModal';
 import { KnowledgeGraphModal } from './components/graph/KnowledgeGraphModal';
 import { ShortcutsModal } from './components/modals/ShortcutsModal';
 import { VaultLockScreen } from './components/modals/VaultLockScreen';
+import { downloadUint8Array } from './utils/download';
 import type {
   FolderRecord,
   NavTab,
@@ -244,17 +245,10 @@ function LaxWorkspace() {
   };
 
   const handleExportZip = () => {
-    const bytes = exportZipBytes();
-    const buffer = new ArrayBuffer(bytes.byteLength);
-    new Uint8Array(buffer).set(bytes);
-    const url = URL.createObjectURL(
-      new Blob([buffer], { type: 'application/zip' }),
+    downloadUint8Array(
+      exportZipBytes(),
+      `lax-markdown-workspace-${new Date().toISOString().slice(0, 10)}.zip`,
     );
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `lax-markdown-workspace-${new Date().toISOString().slice(0, 10)}.zip`;
-    link.click();
-    URL.revokeObjectURL(url);
   };
 
   const renderScreen = () => {

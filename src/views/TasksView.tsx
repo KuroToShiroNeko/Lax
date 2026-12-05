@@ -1,11 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { Calendar, Check, Flag, Plus } from 'lucide-react';
 import { useLaxDb } from '../context/LaxDbContext';
-import {
-  extractAllTasks,
-  type ParsedTaskItem,
-  type TaskPriority,
-} from '../markdown/parsers';
+import { WindowedList } from '../components/common/WindowedList';
+import type { ParsedTaskItem, TaskPriority } from '../markdown/parsers';
 import type { NoteRecord } from '../types/lax';
 
 interface TasksViewProps {
@@ -17,6 +14,7 @@ type TaskFilter = 'all' | 'open' | 'done' | 'high';
 export function TasksView({ onOpenNote }: TasksViewProps) {
   const {
     activeNotes,
+    allTasks,
     getOrCreateDailyNote,
     updateNote,
     toggleTaskAtLine,
@@ -27,9 +25,9 @@ export function TasksView({ onOpenNote }: TasksViewProps) {
   const [newTaskText, setNewTaskText] = useState('');
   const [newTaskDue, setNewTaskDue] = useState('');
   const [newTaskPriority, setNewTaskPriority] = useState<TaskPriority>(null);
-  const [editingMetaTaskId, setEditingMetaTaskId] = useState<string | null>(null);
-
-  const allTasks = useMemo(() => extractAllTasks(activeNotes), [activeNotes]);
+  const [editingMetaTaskId, setEditingMetaTaskId] = useState<string | null>(
+    null,
+  );
 
   const filteredTasks = useMemo(() => {
     return allTasks.filter((t) => {
@@ -40,8 +38,11 @@ export function TasksView({ onOpenNote }: TasksViewProps) {
     });
   }, [allTasks, filter]);
 
-  const openCount = allTasks.filter((t) => !t.checked).length;
-  const doneCount = allTasks.filter((t) => t.checked).length;
+  const openCount = useMemo(
+    () => allTasks.filter((t) => !t.checked).length,
+    [allTasks],
+  );
+  const doneCount = allTasks.length - openCount;
 
   const handleAddTask = (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,7 +85,6 @@ export function TasksView({ onOpenNote }: TasksViewProps) {
         </div>
       </div>
 
-      {/* Quick Add Task -> syncs directly into Today's Daily Note */}
       <form
         onSubmit={handleAddTask}
         className="glass-folder rounded-[24px] p-3.5 mb-4 space-y-2.5"
@@ -134,7 +134,6 @@ export function TasksView({ onOpenNote }: TasksViewProps) {
         </div>
       </form>
 
-      {/* Filter Tabs */}
       <div className="flex gap-2 mb-4 overflow-x-auto hide-scrollbar shrink-0">
         {(
           [
@@ -159,8 +158,7 @@ export function TasksView({ onOpenNote }: TasksViewProps) {
         ))}
       </div>
 
-      {/* Task List */}
-      <div className="flex-1 overflow-y-auto hide-scrollbar pb-32 space-y-2.5">
+      <div className="flex-1 overflow-y-auto hide-scrollbar pb-32">
         {filteredTasks.length === 0 ? (
           <div className="glass-pill rounded-[24px] p-8 text-center">
             <p className="text-sm font-medium text-white mb-1">No tasks here</p>
@@ -170,124 +168,128 @@ export function TasksView({ onOpenNote }: TasksViewProps) {
             </p>
           </div>
         ) : (
-          filteredTasks.map((task) => {
-            const showMeta = editingMetaTaskId === task.id;
-            return (
-              <div
-                key={task.id}
-                className="glass-pill rounded-[22px] p-4 space-y-2"
-              >
-                <div className="flex items-start gap-3">
-                  <button
-                    type="button"
-                    aria-label={
-                      task.checked
-                        ? `Mark "${task.text}" incomplete`
-                        : `Complete "${task.text}"`
-                    }
-                    onClick={() => handleToggle(task)}
-                    className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
-                      task.checked
-                        ? 'bg-[#FF6B4A] border-[#FF6B4A] text-black'
-                        : 'border-white/30 bg-white/5'
-                    }`}
-                  >
-                    {task.checked && <Check className="w-3.5 h-3.5" />}
-                  </button>
-
-                  <div className="flex-1 min-w-0">
-                    <p
-                      className={`text-xs leading-relaxed ${
+          <WindowedList
+            items={filteredTasks}
+            keyExtractor={(task) => task.id}
+            className="space-y-2.5"
+            renderItem={(task) => {
+              const showMeta = editingMetaTaskId === task.id;
+              return (
+                <div className="glass-pill rounded-[22px] p-4 space-y-2">
+                  <div className="flex items-start gap-3">
+                    <button
+                      type="button"
+                      aria-label={
                         task.checked
-                          ? 'line-through text-zinc-500'
-                          : 'text-white'
+                          ? `Mark "${task.text}" incomplete`
+                          : `Complete "${task.text}"`
+                      }
+                      onClick={() => handleToggle(task)}
+                      className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
+                        task.checked
+                          ? 'bg-[#FF6B4A] border-[#FF6B4A] text-black'
+                          : 'border-white/30 bg-white/5'
                       }`}
                     >
-                      {task.text}
-                    </p>
-                    <div className="flex items-center gap-2 flex-wrap mt-1.5">
-                      <button
-                        type="button"
-                        onClick={() => openSourceNote(task.noteId)}
-                        className="text-[10px] text-[#A78BFA] hover:underline truncate max-w-[160px]"
+                      {task.checked && <Check className="w-3.5 h-3.5" />}
+                    </button>
+
+                    <div className="flex-1 min-w-0">
+                      <p
+                        className={`text-xs leading-relaxed ${
+                          task.checked
+                            ? 'line-through text-zinc-500'
+                            : 'text-white'
+                        }`}
                       >
-                        [[{task.noteTitle}]]
-                      </button>
-                      {task.dueDate && (
-                        <span className="inline-flex items-center gap-1 text-[10px] text-zinc-400">
-                          <Calendar className="w-3 h-3" />
-                          {task.dueDate}
-                        </span>
-                      )}
-                      {task.priority && (
-                        <span
-                          className={`inline-flex items-center gap-1 text-[10px] uppercase font-semibold ${
-                            task.priority === 'high'
-                              ? 'text-red-400'
-                              : task.priority === 'med'
-                                ? 'text-amber-300'
-                                : 'text-zinc-400'
-                          }`}
+                        {task.text}
+                      </p>
+                      <div className="flex items-center gap-2 flex-wrap mt-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openSourceNote(task.noteId)}
+                          className="text-[10px] text-[#A78BFA] hover:underline truncate max-w-[160px]"
                         >
-                          <Flag className="w-2.5 h-2.5" />
-                          {task.priority}
-                        </span>
-                      )}
-                      {task.completedAt && (
-                        <span className="text-[10px] text-emerald-400">
-                          Done {task.completedAt}
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditingMetaTaskId(showMeta ? null : task.id)
-                        }
-                        className="text-[10px] text-zinc-500 hover:text-white ml-auto"
-                      >
-                        {showMeta ? 'Hide' : 'Schedule'}
-                      </button>
+                          [[{task.noteTitle}]]
+                        </button>
+                        {task.dueDate && (
+                          <span className="inline-flex items-center gap-1 text-[10px] text-zinc-400">
+                            <Calendar className="w-3 h-3" />
+                            {task.dueDate}
+                          </span>
+                        )}
+                        {task.priority && (
+                          <span
+                            className={`inline-flex items-center gap-1 text-[10px] uppercase font-semibold ${
+                              task.priority === 'high'
+                                ? 'text-red-400'
+                                : task.priority === 'med'
+                                  ? 'text-amber-300'
+                                  : 'text-zinc-400'
+                            }`}
+                          >
+                            <Flag className="w-2.5 h-2.5" />
+                            {task.priority}
+                          </span>
+                        )}
+                        {task.completedAt && (
+                          <span className="text-[10px] text-emerald-400">
+                            Done {task.completedAt}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingMetaTaskId(showMeta ? null : task.id)
+                          }
+                          className="text-[10px] text-zinc-500 hover:text-white ml-auto"
+                        >
+                          {showMeta ? 'Hide' : 'Schedule'}
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {showMeta && (
-                  <div className="flex items-center gap-2 flex-wrap pt-2 border-t border-white/10">
-                    <input
-                      type="date"
-                      value={task.dueDate ?? ''}
-                      onChange={(e) =>
-                        updateTaskMetadataAtLine(task.noteId, task.lineIndex, {
-                          dueDate: e.target.value || null,
-                        })
-                      }
-                      className="glass-pill rounded-full px-3 py-1 text-[10px] text-zinc-200 bg-zinc-950"
-                    />
-                    {(['high', 'med', 'low', null] as const).map((prio) => (
-                      <button
-                        key={prio ?? 'none'}
-                        type="button"
-                        onClick={() =>
+                  {showMeta && (
+                    <div className="flex items-center gap-2 flex-wrap pt-2 border-t border-white/10">
+                      <input
+                        type="date"
+                        value={task.dueDate ?? ''}
+                        onChange={(e) =>
                           updateTaskMetadataAtLine(
                             task.noteId,
                             task.lineIndex,
-                            { priority: prio },
+                            { dueDate: e.target.value || null },
                           )
                         }
-                        className={`px-2.5 py-1 rounded-full text-[10px] border capitalize ${
-                          task.priority === prio
-                            ? 'bg-white text-black font-semibold border-transparent'
-                            : 'glass-pill text-zinc-300'
-                        }`}
-                      >
-                        {prio ?? 'No priority'}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })
+                        className="glass-pill rounded-full px-3 py-1 text-[10px] text-zinc-200 bg-zinc-950"
+                      />
+                      {(['high', 'med', 'low', null] as const).map((prio) => (
+                        <button
+                          key={prio ?? 'none'}
+                          type="button"
+                          onClick={() =>
+                            updateTaskMetadataAtLine(
+                              task.noteId,
+                              task.lineIndex,
+                              { priority: prio },
+                            )
+                          }
+                          className={`px-2.5 py-1 rounded-full text-[10px] border capitalize ${
+                            task.priority === prio
+                              ? 'bg-white text-black font-semibold border-transparent'
+                              : 'glass-pill text-zinc-300'
+                          }`}
+                        >
+                          {prio ?? 'No priority'}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            }}
+          />
         )}
       </div>
     </div>

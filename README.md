@@ -21,7 +21,7 @@ Lax is a pure-black, glassmorphic, local-first notes and Personal Knowledge Mana
   - Global **Quick Capture** (`Cmd/Ctrl + Shift + N`), 1-click **Daily Notes** (`YYYY-MM-DD`), drag-and-drop/paste for images & PDFs, HTML-to-Markdown paste sanitizer, and **Voice-to-Text** dictation.
   - **Live Hybrid Markdown Editor** (`src/editor/HybridMarkdownEditor.tsx`) with `/` slash menu, syntax-highlighted code blocks (copy + language selector), interactive editable tables, checklists, Info/Warning/Tip callouts, LaTeX math (`katex`), Undo/Redo, and **Focus Mode**.
 - **Knowledge Graph, Search & Unified Tasks:**
-  - Hierarchical folders + nested inline `#tags/subtags`, `[[Wikilinks]]` autocomplete, **Backlinks** & **Unlinked Mentions**, and interactive SVG **Knowledge Graph**.
+  - Hierarchical folders + nested inline `#tags/subtags`, `[[Wikilinks]]` autocomplete, **Backlinks** & **Unlinked Mentions**, and interactive HTML5 Canvas **Knowledge Graph**.
   - **`Cmd/Ctrl + K` Command Palette**, sub-50ms fuzzy full-text search with operators (`tag:`, `is:task`, `is:open`, `updated:7d`, `in:`), local TF-IDF **Semantic Search**, and attachment text/OCR indexing.
   - **Unified Tasks View** rolling up `- [ ]` checkboxes across all notes with due dates (`@due(...)`), priorities (`!high`), and bi-directional sync.
 - **Properties DB, BYOK AI & Craft:**

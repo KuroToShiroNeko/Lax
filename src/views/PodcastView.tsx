@@ -10,7 +10,7 @@ interface PodcastViewProps {
 }
 
 export function PodcastView({ onBack, onCreateNote }: PodcastViewProps) {
-  const { db, createPodcast, deletePodcast } = useLaxDb();
+  const { db, activeNotes, createPodcast, deletePodcast } = useLaxDb();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -33,7 +33,7 @@ export function PodcastView({ onBack, onCreateNote }: PodcastViewProps) {
   };
 
   const handleGenerate = () => {
-    const chosen = db.notes.filter((n) => selectedIds.includes(n.id));
+    const chosen = activeNotes.filter((n) => selectedIds.includes(n.id));
     if (chosen.length === 0) {
       setError('Select at least one saved note to compile a podcast.');
       return;
@@ -102,7 +102,7 @@ export function PodcastView({ onBack, onCreateNote }: PodcastViewProps) {
             </span>
           </div>
 
-          {db.notes.length === 0 ? (
+          {activeNotes.length === 0 ? (
             <div className="text-center py-4">
               <p className="text-xs text-zinc-500 mb-3">
                 You need at least one saved note to generate a podcast.
@@ -118,7 +118,7 @@ export function PodcastView({ onBack, onCreateNote }: PodcastViewProps) {
           ) : (
             <>
               <div className="flex flex-wrap gap-2">
-                {db.notes.map((note) => {
+                {activeNotes.map((note) => {
                   const active = selectedIds.includes(note.id);
                   return (
                     <button

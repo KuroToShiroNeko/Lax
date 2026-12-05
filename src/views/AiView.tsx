@@ -29,7 +29,7 @@ export function AiView({
   onNoteCreated,
   onOpenCitedNote,
 }: AiViewProps) {
-  const { db, appendChatMessage, clearChat, createNote } = useLaxDb();
+  const { db, activeNotes, appendChatMessage, clearChat, createNote } = useLaxDb();
   const [prompt, setPrompt] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,8 +56,8 @@ export function AiView({
 
     const contextNotes =
       selectedNoteIds.length > 0
-        ? db.notes.filter((n) => selectedNoteIds.includes(n.id))
-        : db.notes;
+        ? activeNotes.filter((n) => selectedNoteIds.includes(n.id))
+        : activeNotes;
 
     setLoading(true);
     try {
@@ -84,7 +84,7 @@ export function AiView({
   };
 
   const handleCompileSelected = () => {
-    const chosen = db.notes.filter((n) => selectedNoteIds.includes(n.id));
+    const chosen = activeNotes.filter((n) => selectedNoteIds.includes(n.id));
     if (chosen.length === 0) {
       setError('Select one or more notes above to compile a structured draft.');
       return;
@@ -167,7 +167,7 @@ export function AiView({
         </div>
       )}
 
-      {db.notes.length > 0 && (
+      {activeNotes.length > 0 && (
         <div className="mb-3">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] text-zinc-500">
@@ -184,7 +184,7 @@ export function AiView({
             )}
           </div>
           <div className="flex gap-2 overflow-x-auto hide-scrollbar">
-            {db.notes.map((note) => {
+            {activeNotes.map((note) => {
               const active = selectedNoteIds.includes(note.id);
               return (
                 <button
@@ -205,7 +205,7 @@ export function AiView({
         </div>
       )}
 
-      {configured && db.notes.length > 0 && (
+      {configured && activeNotes.length > 0 && (
         <div className="flex gap-2 overflow-x-auto hide-scrollbar mb-3 shrink-0">
           {QUICK_PROMPTS.map((q) => (
             <button

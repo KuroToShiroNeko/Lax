@@ -15,10 +15,10 @@ export function FoldersView({
   onCreateFolder,
   onRenameFolder,
 }: FoldersViewProps) {
-  const { db, deleteFolder } = useLaxDb();
+  const { activeFolders, activeNotes, deleteFolder } = useLaxDb();
 
   const countNotes = (folderId: string) =>
-    db.notes.filter((n) => n.folderId === folderId).length;
+    activeNotes.filter((n) => n.folderId === folderId).length;
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden px-7 pt-4">
@@ -35,7 +35,8 @@ export function FoldersView({
           <div>
             <h1 className="text-xl font-semibold text-white">My folders</h1>
             <p className="text-[11px] text-zinc-500">
-              {db.folders.length} {db.folders.length === 1 ? 'folder' : 'folders'}
+              {activeFolders.length}{' '}
+              {activeFolders.length === 1 ? 'folder' : 'folders'}
             </p>
           </div>
         </div>
@@ -51,7 +52,7 @@ export function FoldersView({
       </div>
 
       <div className="flex-1 overflow-y-auto hide-scrollbar pb-32 space-y-3">
-        {db.folders.length === 0 ? (
+        {activeFolders.length === 0 ? (
           <div className="glass-folder rounded-[24px] p-8 text-center">
             <p className="text-sm font-medium text-white mb-1">No folders yet</p>
             <p className="text-xs text-zinc-500 mb-4">
@@ -66,7 +67,7 @@ export function FoldersView({
             </button>
           </div>
         ) : (
-          db.folders.map((folder) => {
+          activeFolders.map((folder) => {
             const count = countNotes(folder.id);
             return (
               <div

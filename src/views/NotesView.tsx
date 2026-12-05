@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Plus, Search } from 'lucide-react';
 import { useLaxDb } from '../context/LaxDbContext';
 import { NoteCard } from '../components/home/NoteCard';
+import { WindowedList } from '../components/common/WindowedList';
+import { searchNotes } from '../search/searchEngine';
 import type { NoteRecord } from '../types/lax';
 
 interface NotesViewProps {
@@ -17,21 +19,51 @@ export function NotesView({
   onCreateNote,
   onOpenNote,
 }: NotesViewProps) {
-  const { db, queryNotes } = useLaxDb();
-  const [search, setSearch] = useState('');
+  const { activeFolders, activeNotes, attachments, vaultIndex } = useLaxDb();
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchInput), 100);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
   const activeFolder = useMemo(
-    () => db.folders.find((f) => f.id === selectedFolderId) ?? null,
-    [db.folders, selectedFolderId],
+    () => activeFolders.find((f) => f.id === selectedFolderId) ?? null,
+    [activeFolders, selectedFolderId],
   );
 
-  const notes = queryNotes({
-    folderId: selectedFolderId ?? undefined,
-    search,
-  });
+  const notes = useMemo(() => {
+    if (!debouncedSearch.trim()) {
+      return selectedFolderId
+        ? activeNotes.filter((n) => n.folderId === selectedFolderId)
+        : activeNotes;
+    }
+    const hits = searchNotes({
+      notes: activeNotes,
+      folders: activeFolders,
+      attachments,
+      rawQuery: debouncedSearch,
+      index: vaultIndex,
+    });
+    return selectedFolderId
+      ? hits
+          .filter((h) => h.note.folderId === selectedFolderId)
+          .map((h) => h.note)
+      : hits.map((h) => h.note);
+  }, [
+    activeNotes,
+    activeFolders,
+    attachments,
+    vaultIndex,
+    selectedFolderId,
+    debouncedSearch,
+  ]);
 
-  const folderNameById = (folderId: string | null) =>
-    folderId ? db.folders.find((f) => f.id === folderId)?.name ?? null : null;
+  const folderNameMap = useMemo(
+    () => new Map(activeFolders.map((f) => [f.id, f.name])),
+    [activeFolders],
+  );
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden px-7 pt-4">
@@ -71,25 +103,25 @@ export function NotesView({
         <Search className="w-4 h-4 text-zinc-500 absolute left-4 top-1/2 -translate-y-1/2" />
         <input
           type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
           placeholder="Search notes by title, content, or tag..."
           className="w-full glass-pill rounded-full pl-11 pr-4 py-3 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/30"
         />
       </div>
 
-      <div className="flex-1 overflow-y-auto hide-scrollbar pb-32 space-y-4">
+      <div className="flex-1 overflow-y-auto hide-scrollbar pb-32">
         {notes.length === 0 ? (
           <div className="glass-pill rounded-[24px] p-8 text-center">
             <p className="text-sm font-medium text-white mb-1">
-              {search ? 'No matching notes' : 'No notes yet'}
+              {searchInput ? 'No matching notes' : 'No notes yet'}
             </p>
             <p className="text-xs text-zinc-500 mb-4">
-              {search
+              {searchInput
                 ? 'Try another search query.'
                 : 'Tap New Note to write and save to your local database.'}
             </p>
-            {!search && (
+            {!searchInput && (
               <button
                 type="button"
                 onClick={onCreateNote}
@@ -100,14 +132,20 @@ export function NotesView({
             )}
           </div>
         ) : (
-          notes.map((note) => (
-            <NoteCard
-              key={note.id}
-              note={note}
-              folderName={folderNameById(note.folderId)}
-              onOpen={onOpenNote}
-            />
-          ))
+          <WindowedList
+            items={notes}
+            keyExtractor={(note) => note.id}
+            className="space-y-4"
+            renderItem={(note) => (
+              <NoteCard
+                note={note}
+                folderName={
+                  note.folderId ? folderNameMap.get(note.folderId) ?? null : null
+                }
+                onOpen={onOpenNote}
+              />
+            )}
+          />
         )}
       </div>
     </div>

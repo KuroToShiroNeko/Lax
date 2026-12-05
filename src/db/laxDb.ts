@@ -19,19 +19,15 @@ import type {
 } from '../types/lax';
 import { generateUlid } from '../utils/ulid';
 import {
+  IndexedDbStorageAdapter,
   parsePersistedDatabase,
-  readFromIndexedDb,
   serializeDatabaseForPersistence,
-  writeToIndexedDb,
 } from '../storage/indexedDbAdapter';
+import type { IVaultStorageAdapter } from '../storage/adapter';
+import { WriteQueue } from '../storage/writeQueue';
 import { mergeDatabases } from '../storage/syncMerge';
-import {
-  deriveKeyFromPassphrase,
-  generateSaltBase64,
-  hashPassphraseVerifier,
-  isEncryptedEnvelope,
-  verifyPassphrase,
-} from '../storage/crypto';
+import { isEncryptedEnvelope } from '../storage/crypto';
+import { createVaultSecurityController } from './vaultSecurity';
 import {
   exportWorkspaceToZip,
   importWorkspaceFromZip,
@@ -121,9 +117,19 @@ function getDefaultStorage(): Storage | null {
   }
 }
 
-export function createLaxDb(storageOverride?: Storage | null) {
+export function createLaxDb(
+  storageOverride?: Storage | null,
+  adapterOverride?: IVaultStorageAdapter | null,
+) {
   const listeners = new Set<DbListener>();
-  const useIndexedDb = storageOverride === undefined;
+  const adapter: IVaultStorageAdapter | null =
+    adapterOverride !== undefined
+      ? adapterOverride
+      : storageOverride === undefined
+        ? new IndexedDbStorageAdapter()
+        : null;
+  const writeQueue = new WriteQueue();
+
   let cachedDb: LaxDatabase | null = null;
   let activeEncryptionKey: CryptoKey | null = null;
   let vaultLocked = false;
@@ -133,22 +139,16 @@ export function createLaxDb(storageOverride?: Storage | null) {
 
   const readSyncFromLocalStorage = (): LaxDatabase => {
     const storage = getStorage();
-    if (!storage) {
-      return createEmptyDatabase();
-    }
+    if (!storage) return createEmptyDatabase();
     try {
       const raw = storage.getItem(LAX_DB_STORAGE_KEY);
-      if (!raw) {
-        return createEmptyDatabase();
-      }
+      if (!raw) return createEmptyDatabase();
       const parsed: unknown = JSON.parse(raw);
       if (isEncryptedEnvelope(parsed)) {
         vaultLocked = true;
         return createEmptyDatabase();
       }
-      if (!isValidLaxDatabase(parsed)) {
-        return createEmptyDatabase();
-      }
+      if (!isValidLaxDatabase(parsed)) return createEmptyDatabase();
       return migrateDatabase(parsed);
     } catch {
       return createEmptyDatabase();
@@ -165,22 +165,28 @@ export function createLaxDb(storageOverride?: Storage | null) {
     listeners.forEach((listener) => listener(db));
   };
 
-  const persistAsync = async (db: LaxDatabase) => {
-    const serialized = await serializeDatabaseForPersistence(
-      db,
-      activeEncryptionKey,
+  const enqueuePersist = (snapshot: LaxDatabase) => {
+    const useSeparateAttachments = Boolean(
+      adapter?.saveAttachment && !snapshot.profile.vaultSecurity?.encryptAtRest,
     );
-    if (useIndexedDb) {
-      await writeToIndexedDb(serialized);
-    }
-    const storage = getStorage();
-    if (storage && db.profile.vaultSecurity?.encryptAtRest) {
-      try {
-        storage.setItem(LAX_DB_STORAGE_KEY, serialized);
-      } catch {
-        // IndexedDB holds the full encrypted vault when localStorage exceeds quota
+    return writeQueue.enqueue(async () => {
+      const serialized = await serializeDatabaseForPersistence(
+        snapshot,
+        activeEncryptionKey,
+        useSeparateAttachments,
+      );
+      if (adapter) {
+        await adapter.saveVault(serialized);
       }
-    }
+      const storage = getStorage();
+      if (storage && snapshot.profile.vaultSecurity?.encryptAtRest) {
+        try {
+          storage.setItem(LAX_DB_STORAGE_KEY, serialized);
+        } catch {
+          // Adapter holds full encrypted vault when localStorage exceeds quota
+        }
+      }
+    });
   };
 
   const write = (nextDb: LaxDatabase): LaxDatabase => {
@@ -197,25 +203,27 @@ export function createLaxDb(storageOverride?: Storage | null) {
 
     const storage = getStorage();
     if (storage && !stamped.profile.vaultSecurity?.encryptAtRest) {
+      const mirror: LaxDatabase = adapter?.saveAttachment
+        ? { ...stamped, attachments: [] }
+        : stamped;
       try {
-        storage.setItem(LAX_DB_STORAGE_KEY, JSON.stringify(stamped));
+        storage.setItem(LAX_DB_STORAGE_KEY, JSON.stringify(mirror));
       } catch (err) {
         if (
           err instanceof DOMException &&
           (err.name === 'QuotaExceededError' || err.code === 22)
         ) {
-          if (!useIndexedDb) {
+          if (!adapter) {
             throw new LaxStorageQuotaError();
           }
-          // When IndexedDB is active, store compact mirror or let IDB hold the primary payload
         } else {
           throw err;
         }
       }
     }
 
-    if (useIndexedDb || stamped.profile.vaultSecurity?.encryptAtRest) {
-      void persistAsync(stamped);
+    if (adapter || stamped.profile.vaultSecurity?.encryptAtRest) {
+      void enqueuePersist(stamped);
     }
 
     notify(stamped);
@@ -226,10 +234,10 @@ export function createLaxDb(storageOverride?: Storage | null) {
     db: LaxDatabase;
     locked: boolean;
   }> => {
-    if (!useIndexedDb) {
+    if (!adapter) {
       return { db: read(), locked: vaultLocked };
     }
-    const idbPayload = await readFromIndexedDb();
+    const idbPayload = await adapter.loadVault();
     if (!idbPayload) {
       const initial = read();
       return { db: initial, locked: vaultLocked };
@@ -244,13 +252,19 @@ export function createLaxDb(storageOverride?: Storage | null) {
         const obj: unknown = JSON.parse(parsed.rawJson);
         if (isValidLaxDatabase(obj)) {
           const migrated = migrateDatabase(obj);
+          if (adapter.loadAttachments && !migrated.profile.vaultSecurity?.encryptAtRest) {
+            const idbAtts = await adapter.loadAttachments();
+            if (idbAtts.length > 0) {
+              migrated.attachments = idbAtts;
+            }
+          }
           cachedDb = migrated;
           vaultLocked = false;
           notify(migrated);
           return { db: migrated, locked: false };
         }
       } catch {
-        // Fallback to existing localStorage read
+        // Fallback to localStorage snapshot
       }
     }
     return { db: read(), locked: false };
@@ -312,9 +326,7 @@ export function createLaxDb(storageOverride?: Storage | null) {
     },
     create(input: CreateFolderInput): FolderRecord {
       const trimmed = input.name.trim();
-      if (!trimmed) {
-        throw new Error('Folder name cannot be empty.');
-      }
+      if (!trimmed) throw new Error('Folder name cannot be empty.');
       let created: FolderRecord | null = null;
       mutate((db, nowIso) => {
         created = {
@@ -342,9 +354,7 @@ export function createLaxDb(storageOverride?: Storage | null) {
     },
     rename(id: string, name: string): FolderRecord {
       const trimmed = name.trim();
-      if (!trimmed) {
-        throw new Error('Folder name cannot be empty.');
-      }
+      if (!trimmed) throw new Error('Folder name cannot be empty.');
       let updatedRecord: FolderRecord | null = null;
       mutate((db, nowIso) => {
         const folders = db.folders.map((folder) => {
@@ -584,12 +594,9 @@ export function createLaxDb(storageOverride?: Storage | null) {
     ): NoteRecord {
       const note = notesRepo.getById(noteId);
       if (!note) throw new Error('Note not found.');
-      const nextContent = toggleTaskLineInContent(
-        note.content,
-        lineIndex,
-        checked,
-      );
-      return notesRepo.update(noteId, { content: nextContent });
+      return notesRepo.update(noteId, {
+        content: toggleTaskLineInContent(note.content, lineIndex, checked),
+      });
     },
     updateTaskMetadataAtLine(
       noteId: string,
@@ -598,12 +605,9 @@ export function createLaxDb(storageOverride?: Storage | null) {
     ): NoteRecord {
       const note = notesRepo.getById(noteId);
       if (!note) throw new Error('Note not found.');
-      const nextContent = updateTaskMetadataInContent(
-        note.content,
-        lineIndex,
-        patch,
-      );
-      return notesRepo.update(noteId, { content: nextContent });
+      return notesRepo.update(noteId, {
+        content: updateTaskMetadataInContent(note.content, lineIndex, patch),
+      });
     },
     delete(id: string): void {
       mutate((db, nowIso) => {
@@ -678,23 +682,35 @@ export function createLaxDb(storageOverride?: Storage | null) {
         };
       });
       if (!created) throw new Error('Failed to save attachment.');
+      if (adapter?.saveAttachment) {
+        const record = created;
+        void writeQueue.enqueue(() => adapter.saveAttachment!(record));
+      }
       return created;
     },
     updateExtractedText(id: string, extractedText: string): void {
+      let updatedAtt: AttachmentRecord | null = null;
       mutate((db, nowIso) => ({
         ...db,
-        attachments: (db.attachments ?? []).map((att) =>
-          att.id === id
-            ? { ...att, extractedText, updatedAt: nowIso }
-            : att,
-        ),
+        attachments: (db.attachments ?? []).map((att) => {
+          if (att.id !== id) return att;
+          updatedAtt = { ...att, extractedText, updatedAt: nowIso };
+          return updatedAtt;
+        }),
       }));
+      if (updatedAtt && adapter?.saveAttachment) {
+        const record = updatedAtt;
+        void writeQueue.enqueue(() => adapter.saveAttachment!(record));
+      }
     },
     delete(id: string): void {
       mutate((db) => ({
         ...db,
         attachments: (db.attachments ?? []).filter((a) => a.id !== id),
       }));
+      if (adapter?.deleteAttachment) {
+        void writeQueue.enqueue(() => adapter.deleteAttachment!(id));
+      }
     },
   };
 
@@ -785,7 +801,26 @@ export function createLaxDb(storageOverride?: Storage | null) {
     },
   };
 
-  const exportJson = (): string => JSON.stringify(read(), null, 2);
+  /**
+   * Redacts BYOK API keys by default so shared backups never leak secrets.
+   */
+  const exportJson = (options: { includeSecrets?: boolean } = {}): string => {
+    const snapshot = read();
+    if (options.includeSecrets || !snapshot.profile.aiProvider) {
+      return JSON.stringify(snapshot, null, 2);
+    }
+    const sanitized: LaxDatabase = {
+      ...snapshot,
+      profile: {
+        ...snapshot.profile,
+        aiProvider: {
+          ...snapshot.profile.aiProvider,
+          apiKey: '',
+        },
+      },
+    };
+    return JSON.stringify(sanitized, null, 2);
+  };
 
   const importJson = (jsonString: string, merge = false): LaxDatabase => {
     let parsed: unknown;
@@ -882,113 +917,32 @@ export function createLaxDb(storageOverride?: Storage | null) {
     return { importedNotes: count };
   };
 
-  const vaultSecurity = {
-    isLocked(): boolean {
-      return vaultLocked;
+  const vaultSecurity = createVaultSecurityController({
+    getStorage,
+    adapter,
+    readCurrent: read,
+    updateProfile: (patch) => profileRepo.update(patch),
+    setMemoryState: ({ cachedDb: nextDb, key, locked }) => {
+      cachedDb = nextDb;
+      activeEncryptionKey = key;
+      vaultLocked = locked;
+      if (nextDb) notify(nextDb);
     },
-    async enable(passphrase: string, encryptAtRest = true): Promise<void> {
-      const trimmed = passphrase.trim();
-      if (trimmed.length < 4) {
-        throw new Error('Passphrase/PIN must be at least 4 characters.');
-      }
-      const salt = generateSaltBase64();
-      const verifierHash = await hashPassphraseVerifier(trimmed, salt);
-      getStorage()?.setItem(
-        `${LAX_DB_STORAGE_KEY}.salt`,
-        JSON.stringify({ salt, verifierHash }),
-      );
-      activeEncryptionKey = encryptAtRest
-        ? await deriveKeyFromPassphrase(trimmed, salt)
-        : null;
-      vaultLocked = false;
-      profileRepo.update({
-        vaultSecurity: {
-          enabled: true,
-          salt,
-          verifierHash,
-          encryptAtRest,
-        },
-      });
-    },
-    async unlock(passphrase: string): Promise<boolean> {
-      const idbPayload = useIndexedDb ? await readFromIndexedDb() : null;
-      const localRaw = getStorage()?.getItem(LAX_DB_STORAGE_KEY) ?? null;
-      const rawCandidate = idbPayload ?? localRaw;
-
-      const currentProfileSec = read().profile.vaultSecurity;
-      if (currentProfileSec?.enabled && !isEncryptedEnvelope(rawCandidate)) {
-        const ok = await verifyPassphrase(
-          passphrase,
-          currentProfileSec.salt,
-          currentProfileSec.verifierHash,
-        );
-        if (!ok) return false;
-        vaultLocked = false;
-        if (currentProfileSec.encryptAtRest) {
-          activeEncryptionKey = await deriveKeyFromPassphrase(
-            passphrase,
-            currentProfileSec.salt,
-          );
-        }
-        return true;
-      }
-
-      // Encrypted at rest: try decrypting using stored or derived salt?
-      // Store unencrypted salt metadata key alongside envelope so decryption can always derive key
-      const saltKey = `${LAX_DB_STORAGE_KEY}.salt`;
-      const storedSalt = getStorage()?.getItem(saltKey);
-      if (!storedSalt || !rawCandidate) return false;
-      try {
-        const { salt, verifierHash } = JSON.parse(storedSalt) as {
-          salt: string;
-          verifierHash: string;
-        };
-        const ok = await verifyPassphrase(passphrase, salt, verifierHash);
-        if (!ok) return false;
-        activeEncryptionKey = await deriveKeyFromPassphrase(passphrase, salt);
-        const res = await parsePersistedDatabase(
-          rawCandidate,
-          activeEncryptionKey,
-        );
-        if (res.rawJson) {
-          const parsed = JSON.parse(res.rawJson);
-          if (isValidLaxDatabase(parsed)) {
-            cachedDb = migrateDatabase(parsed);
-            vaultLocked = false;
-            notify(cachedDb);
-            return true;
-          }
-        }
-      } catch {
-        return false;
-      }
-      return false;
-    },
-    lock(): void {
-      if (read().profile.vaultSecurity?.enabled) {
-        const sec = read().profile.vaultSecurity!;
-        getStorage()?.setItem(
-          `${LAX_DB_STORAGE_KEY}.salt`,
-          JSON.stringify({ salt: sec.salt, verifierHash: sec.verifierHash }),
-        );
-        vaultLocked = true;
-      }
-    },
-    disable(): void {
-      activeEncryptionKey = null;
-      vaultLocked = false;
-      getStorage()?.removeItem(`${LAX_DB_STORAGE_KEY}.salt`);
-      profileRepo.update({ vaultSecurity: null });
-    },
-  };
+    getState: () => ({ key: activeEncryptionKey, locked: vaultLocked }),
+  });
 
   const resetDatabase = (): LaxDatabase => {
     activeEncryptionKey = null;
     vaultLocked = false;
     getStorage()?.removeItem(`${LAX_DB_STORAGE_KEY}.salt`);
+    if (adapter?.clearAll) {
+      void writeQueue.enqueue(() => adapter.clearAll!());
+    }
     const empty = createEmptyDatabase();
     return write(empty);
   };
+
+  const flushPersistence = (): Promise<void> => writeQueue.flush();
 
   const subscribe = (listener: DbListener): (() => void) => {
     listeners.add(listener);
@@ -1001,6 +955,7 @@ export function createLaxDb(storageOverride?: Storage | null) {
     read,
     write,
     hydrateFromIndexedDb,
+    flushPersistence,
     profileRepo,
     foldersRepo,
     notesRepo,

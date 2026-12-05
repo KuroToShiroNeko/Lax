@@ -155,4 +155,71 @@ describe('laxDb', () => {
     const decrypted = await decryptPayload(encrypted, key);
     expect(decrypted).toBe('Sensitive Note');
   });
+
+  it('serializes async adapter writes via WriteQueue so slower early writes cannot clobber newer state', async () => {
+    const savedSnapshots: string[] = [];
+    let callIndex = 0;
+
+    const slowFirstAdapter = {
+      name: 'mock-idb',
+      async loadVault() {
+        return null;
+      },
+      async saveVault(payload: string | { ciphertext: string }) {
+        const idx = ++callIndex;
+        const delay = idx === 1 ? 30 : 2;
+        await new Promise((r) => setTimeout(r, delay));
+        if (typeof payload === 'string') {
+          const parsed = JSON.parse(payload) as {
+            notes: Array<{ title: string }>;
+          };
+          savedSnapshots.push(parsed.notes[0]?.title ?? 'empty');
+        }
+      },
+    };
+
+    const db = createLaxDb(createMemoryStorage(), slowFirstAdapter);
+    const created = db.notesRepo.create({ title: 'First Title', content: 'A' });
+    db.notesRepo.update(created.id, { title: 'Second Title' });
+    await db.flushPersistence();
+
+    expect(savedSnapshots).toEqual(['First Title', 'Second Title']);
+  });
+
+  it('redacts AI API keys from exportJson by default and clears RAM cache on vault lock', async () => {
+    const db = createLaxDb(createMemoryStorage());
+    db.profileRepo.update({
+      displayName: 'Kuro',
+      aiProvider: {
+        provider: 'gemini',
+        endpoint: 'https://generativelanguage.googleapis.com/v1beta',
+        apiKey: 'AIza-SUPER-SECRET',
+        model: 'gemini-4-hydrogen',
+      },
+    });
+    db.notesRepo.create({ title: 'Private Entry', content: 'Secret note body' });
+
+    const redactedExport = JSON.parse(db.exportJson()) as {
+      profile: { aiProvider: { apiKey: string } };
+    };
+    expect(redactedExport.profile.aiProvider.apiKey).toBe('');
+
+    const fullExport = JSON.parse(
+      db.exportJson({ includeSecrets: true }),
+    ) as {
+      profile: { aiProvider: { apiKey: string } };
+    };
+    expect(fullExport.profile.aiProvider.apiKey).toBe('AIza-SUPER-SECRET');
+
+    await db.vaultSecurity.enable('9876', true);
+    await db.flushPersistence();
+    db.vaultSecurity.lock();
+
+    expect(db.vaultSecurity.isLocked()).toBe(true);
+    expect(db.read().notes).toHaveLength(0);
+
+    const unlocked = await db.vaultSecurity.unlock('9876');
+    expect(unlocked).toBe(true);
+    expect(db.read().notes[0]?.title).toBe('Private Entry');
+  });
 });

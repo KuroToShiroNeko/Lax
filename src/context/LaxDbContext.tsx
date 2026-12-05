@@ -3,6 +3,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import {
@@ -25,13 +26,22 @@ import type {
   PodcastRecord,
   UserProfile,
 } from '../types/lax';
-import type { TaskPriority } from '../markdown/parsers';
+import type {
+  ParsedTaskItem,
+  TagTreeNode,
+  TaskPriority,
+} from '../markdown/parsers';
+import { VaultSearchIndex } from '../search/vaultIndex';
 
 interface LaxDbContextValue {
   db: LaxDatabase;
   activeFolders: FolderRecord[];
   activeNotes: NoteRecord[];
   attachments: AttachmentRecord[];
+  vaultIndex: VaultSearchIndex;
+  knownTags: string[];
+  tagTree: TagTreeNode[];
+  allTasks: ParsedTaskItem[];
   vaultLocked: boolean;
   unreadNotificationsCount: number;
   updateProfile: (patch: Partial<UserProfile>) => UserProfile;
@@ -43,7 +53,11 @@ interface LaxDbContextValue {
   createNote: (input: CreateNoteInput) => NoteRecord;
   updateNote: (id: string, patch: UpdateNotePatch) => NoteRecord;
   deleteNote: (id: string) => void;
-  toggleTaskAtLine: (noteId: string, lineIndex: number, checked: boolean) => NoteRecord;
+  toggleTaskAtLine: (
+    noteId: string,
+    lineIndex: number,
+    checked: boolean,
+  ) => NoteRecord;
   updateTaskMetadataAtLine: (
     noteId: string,
     lineIndex: number,
@@ -60,7 +74,7 @@ interface LaxDbContextValue {
   clearChat: () => void;
   markAllNotificationsRead: () => void;
   clearNotifications: () => void;
-  exportJson: () => string;
+  exportJson: (options?: { includeSecrets?: boolean }) => string;
   importJson: (json: string, merge?: boolean) => void;
   exportZipBytes: () => Uint8Array;
   importZipBytes: (bytes: Uint8Array) => { importedNotes: number };
@@ -83,6 +97,7 @@ export function LaxDbProvider({ children }: { children: React.ReactNode }) {
       laxDb.vaultSecurity.isLocked() ||
       Boolean(laxDb.read().profile.vaultSecurity?.enabled),
   );
+  const indexRef = useRef<VaultSearchIndex>(new VaultSearchIndex());
 
   useEffect(() => {
     let mounted = true;
@@ -102,27 +117,43 @@ export function LaxDbProvider({ children }: { children: React.ReactNode }) {
         setDb(laxDb.read());
       }
     };
+    const onBeforeUnload = () => {
+      void laxDb.flushPersistence();
+    };
     window.addEventListener('storage', onStorage);
+    window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
       mounted = false;
       unsubscribe();
       window.removeEventListener('storage', onStorage);
+      window.removeEventListener('beforeunload', onBeforeUnload);
     };
   }, []);
 
-  const value = useMemo<LaxDbContextValue>(
-    () => ({
+  const value = useMemo<LaxDbContextValue>(() => {
+    const activeFolders = db.folders
+      .filter((f) => !f.deletedAt)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
+    const activeNotes = db.notes
+      .filter((n) => !n.deletedAt)
+      .sort((a, b) => {
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+        return b.updatedAt.localeCompare(a.updatedAt);
+      });
+
+    const attachments = db.attachments ?? [];
+    indexRef.current.sync(activeNotes, activeFolders, attachments);
+
+    return {
       db,
-      activeFolders: db.folders
-        .filter((f) => !f.deletedAt)
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-      activeNotes: db.notes
-        .filter((n) => !n.deletedAt)
-        .sort((a, b) => {
-          if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-          return b.updatedAt.localeCompare(a.updatedAt);
-        }),
-      attachments: db.attachments ?? [],
+      activeFolders,
+      activeNotes,
+      attachments,
+      vaultIndex: indexRef.current,
+      knownTags: indexRef.current.getKnownTags(),
+      tagTree: indexRef.current.getTagTree(),
+      allTasks: indexRef.current.getAllTasks(),
       vaultLocked,
       unreadNotificationsCount: db.notifications.filter((n) => !n.read).length,
       updateProfile: (patch) => laxDb.profileRepo.update(patch),
@@ -153,7 +184,7 @@ export function LaxDbProvider({ children }: { children: React.ReactNode }) {
       clearChat: () => laxDb.chatRepo.clear(),
       markAllNotificationsRead: () => laxDb.notificationsRepo.markAllRead(),
       clearNotifications: () => laxDb.notificationsRepo.clear(),
-      exportJson: () => laxDb.exportJson(),
+      exportJson: (options) => laxDb.exportJson(options),
       importJson: (json, merge) => {
         laxDb.importJson(json, merge);
       },
@@ -181,9 +212,8 @@ export function LaxDbProvider({ children }: { children: React.ReactNode }) {
         laxDb.resetDatabase();
         setVaultLocked(false);
       },
-    }),
-    [db, vaultLocked],
-  );
+    };
+  }, [db, vaultLocked]);
 
   return <LaxDbContext.Provider value={value}>{children}</LaxDbContext.Provider>;
 }

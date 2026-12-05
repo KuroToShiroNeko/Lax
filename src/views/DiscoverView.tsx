@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ChevronRight,
   Paperclip,
@@ -9,11 +9,9 @@ import {
 } from 'lucide-react';
 import { useLaxDb } from '../context/LaxDbContext';
 import { NoteCard } from '../components/home/NoteCard';
+import { WindowedList } from '../components/common/WindowedList';
 import type { NoteRecord } from '../types/lax';
-import {
-  buildNestedTagTree,
-  type TagTreeNode,
-} from '../markdown/parsers';
+import type { TagTreeNode } from '../markdown/parsers';
 import { searchNotes, semanticSearchNotes } from '../search/searchEngine';
 import { extractAttachmentTextWithAi } from '../utils/attachments';
 
@@ -31,11 +29,15 @@ export function DiscoverView({
     activeNotes,
     activeFolders,
     attachments,
+    vaultIndex,
+    tagTree,
     updateAttachmentText,
   } = useLaxDb();
-  const [search, setSearch] = useState(
+
+  const [searchInput, setSearchInput] = useState(
     initialTagFilter ? `tag:#${initialTagFilter}` : '',
   );
+  const [debouncedQuery, setDebouncedQuery] = useState(searchInput);
   const [semanticMode, setSemanticMode] = useState(false);
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [showTagsTree, setShowTagsTree] = useState(true);
@@ -43,18 +45,30 @@ export function DiscoverView({
   const [ocrBusyId, setOcrBusyId] = useState<string | null>(null);
   const [ocrError, setOcrError] = useState<string | null>(null);
 
-  const tagTree = useMemo(() => buildNestedTagTree(activeNotes), [activeNotes]);
+  useEffect(() => {
+    if (initialTagFilter) {
+      const next = `tag:#${initialTagFilter}`;
+      setSearchInput(next);
+      setDebouncedQuery(next);
+    }
+  }, [initialTagFilter]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(searchInput), 100);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
   const searchHits = useMemo(() => {
-    const baseQuery = [pinnedOnly ? 'is:pinned' : '', search.trim()]
+    const baseQuery = [pinnedOnly ? 'is:pinned' : '', debouncedQuery.trim()]
       .filter(Boolean)
       .join(' ');
 
-    if (semanticMode && search.trim()) {
+    if (semanticMode && debouncedQuery.trim()) {
       return semanticSearchNotes({
         notes: activeNotes,
         attachments,
-        query: search,
+        query: debouncedQuery,
+        index: vaultIndex,
       });
     }
 
@@ -63,17 +77,32 @@ export function DiscoverView({
       folders: activeFolders,
       attachments,
       rawQuery: baseQuery,
+      index: vaultIndex,
     });
-  }, [activeNotes, activeFolders, attachments, search, semanticMode, pinnedOnly]);
+  }, [
+    activeNotes,
+    activeFolders,
+    attachments,
+    vaultIndex,
+    debouncedQuery,
+    semanticMode,
+    pinnedOnly,
+  ]);
 
-  const folderNameById = (folderId: string | null) =>
-    folderId ? activeFolders.find((f) => f.id === folderId)?.name ?? null : null;
+  const folderNameMap = useMemo(
+    () => new Map(activeFolders.map((f) => [f.id, f.name])),
+    [activeFolders],
+  );
 
   const renderTagNode = (node: TagTreeNode, depth = 0) => (
     <div key={node.fullPath} style={{ paddingLeft: depth * 12 }}>
       <button
         type="button"
-        onClick={() => setSearch(`tag:#${node.fullPath}`)}
+        onClick={() => {
+          const next = `tag:#${node.fullPath}`;
+          setSearchInput(next);
+          setDebouncedQuery(next);
+        }}
         className="w-full flex items-center justify-between py-1.5 px-2 rounded-xl text-xs hover:bg-white/10 text-left"
       >
         <span className="flex items-center gap-1.5 text-zinc-200 truncate">
@@ -93,7 +122,7 @@ export function DiscoverView({
       <div className="mb-4">
         <h1 className="text-xl font-semibold text-white">Search & Explorer</h1>
         <p className="text-[11px] text-zinc-500">
-          Fuzzy search, operators (tag:, is:task, updated:7d, in:), nested tags
+          Indexed search, operators (tag:, is:task, updated:7d, in:), nested tags
         </p>
       </div>
 
@@ -101,8 +130,8 @@ export function DiscoverView({
         <Search className="w-4 h-4 text-zinc-500 absolute left-4 top-1/2 -translate-y-1/2" />
         <input
           type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
           placeholder="Search or filter: tag:#work is:task updated:7d"
           className="w-full glass-pill rounded-full pl-11 pr-4 py-3 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/30"
         />
@@ -169,10 +198,13 @@ export function DiscoverView({
               <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
                 Nested Tag Hierarchy
               </span>
-              {search.includes('tag:') && (
+              {searchInput.includes('tag:') && (
                 <button
                   type="button"
-                  onClick={() => setSearch('')}
+                  onClick={() => {
+                    setSearchInput('');
+                    setDebouncedQuery('');
+                  }}
                   className="text-[10px] text-[#A78BFA]"
                 >
                   Clear
@@ -188,9 +220,7 @@ export function DiscoverView({
             <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
               Local Attachments & OCR Index ({attachments.length})
             </div>
-            {ocrError && (
-              <p className="text-xs text-red-300">{ocrError}</p>
-            )}
+            {ocrError && <p className="text-xs text-red-300">{ocrError}</p>}
             {attachments.length === 0 ? (
               <p className="text-xs text-zinc-500">
                 Paste or drop images/PDFs into any note to index them locally.
@@ -252,20 +282,29 @@ export function DiscoverView({
             </p>
           </div>
         ) : (
-          searchHits.map((hit) => (
-            <div key={hit.note.id} className="space-y-1">
-              <NoteCard
-                note={hit.note}
-                folderName={folderNameById(hit.note.folderId)}
-                onOpen={onOpenNote}
-              />
-              {search.trim() && hit.snippet && (
-                <p className="px-3 text-[10px] text-zinc-400 truncate">
-                  Match ({hit.matchedFields.join(', ')}): {hit.snippet}
-                </p>
-              )}
-            </div>
-          ))
+          <WindowedList
+            items={searchHits}
+            keyExtractor={(hit) => hit.note.id}
+            className="space-y-4"
+            renderItem={(hit) => (
+              <div className="space-y-1">
+                <NoteCard
+                  note={hit.note}
+                  folderName={
+                    hit.note.folderId
+                      ? folderNameMap.get(hit.note.folderId) ?? null
+                      : null
+                  }
+                  onOpen={onOpenNote}
+                />
+                {debouncedQuery.trim() && hit.snippet && (
+                  <p className="px-3 text-[10px] text-zinc-400 truncate">
+                    Match ({hit.matchedFields.join(', ')}): {hit.snippet}
+                  </p>
+                )}
+              </div>
+            )}
+          />
         )}
       </div>
     </div>

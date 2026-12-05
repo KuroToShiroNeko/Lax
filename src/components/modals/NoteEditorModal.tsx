@@ -67,6 +67,7 @@ export function NoteEditorModal({
     db,
     activeNotes,
     attachments,
+    knownTags,
     addAttachment,
     createNote,
     updateNote,
@@ -122,12 +123,15 @@ export function NoteEditorModal({
   }, [open, note, defaultFolderId]);
 
   const backlinks = useMemo(
-    () => (note ? extractBacklinks(note, activeNotes) : []),
-    [note, activeNotes],
+    () => (inspector === 'links' && note ? extractBacklinks(note, activeNotes) : []),
+    [inspector, note, activeNotes],
   );
   const unlinkedMentions = useMemo(
-    () => (note ? extractUnlinkedMentions(note, activeNotes) : []),
-    [note, activeNotes],
+    () =>
+      inspector === 'links' && note
+        ? extractUnlinkedMentions(note, activeNotes)
+        : [],
+    [inspector, note, activeNotes],
   );
   const revisions = useMemo(
     () => (note ? getNoteRevisions(note.id) : []),
@@ -365,7 +369,10 @@ export function NoteEditorModal({
                   },
                   {
                     id: 'links',
-                    label: `Links (${backlinks.length + unlinkedMentions.length})`,
+                    label:
+                      inspector === 'links'
+                        ? `Links (${backlinks.length + unlinkedMentions.length})`
+                        : 'Links',
                     icon: Link2,
                   },
                   {
@@ -656,6 +663,7 @@ export function NoteEditorModal({
           value={content}
           onChange={setContent}
           allNotes={activeNotes}
+          knownTags={knownTags}
           attachments={attachments}
           onAddAttachment={addAttachment}
           onOpenWikilink={(targetTitle) => {
