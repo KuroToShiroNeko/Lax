@@ -1,0 +1,250 @@
+import React, { useState } from 'react';
+import { FilePlus, Send, Settings, Sparkles, Trash2 } from 'lucide-react';
+import { useLaxDb } from '../context/LaxDbContext';
+import {
+  AiNotConfiguredError,
+  askLaxAi,
+  compileNotesIntoOutline,
+  isAiConfigured,
+} from '../services/aiService';
+
+interface AiViewProps {
+  mode: 'chat' | 'ai';
+  onOpenSettings: () => void;
+  onNoteCreated: () => void;
+}
+
+export function AiView({ mode, onOpenSettings, onNoteCreated }: AiViewProps) {
+  const { db, appendChatMessage, clearChat, createNote } = useLaxDb();
+  const [prompt, setPrompt] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedNoteIds, setSelectedNoteIds] = useState<string[]>([]);
+
+  const configured = isAiConfigured(db.profile.aiProvider);
+
+  const toggleNoteSelection = (id: string) => {
+    setSelectedNoteIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  };
+
+  const handleSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = prompt.trim();
+    if (!trimmed || loading) return;
+    setError(null);
+    setPrompt('');
+    appendChatMessage({ role: 'user', content: trimmed });
+
+    const contextNotes =
+      selectedNoteIds.length > 0
+        ? db.notes.filter((n) => selectedNoteIds.includes(n.id))
+        : db.notes;
+
+    setLoading(true);
+    try {
+      const reply = await askLaxAi({
+        prompt: trimmed,
+        notes: contextNotes,
+        config: db.profile.aiProvider,
+      });
+      appendChatMessage({ role: 'assistant', content: reply });
+    } catch (err) {
+      if (err instanceof AiNotConfiguredError) {
+        setError(err.message);
+      } else {
+        setError(err instanceof Error ? err.message : 'AI request failed.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCompileSelected = () => {
+    const chosen = db.notes.filter((n) => selectedNoteIds.includes(n.id));
+    if (chosen.length === 0) {
+      setError('Select one or more notes above to compile a structured draft.');
+      return;
+    }
+    const compiled = compileNotesIntoOutline(chosen);
+    createNote({
+      title: compiled.title,
+      content: compiled.content,
+      category: 'Compiled',
+    });
+    setSelectedNoteIds([]);
+    setError(null);
+    onNoteCreated();
+  };
+
+  const handleSaveReplyAsNote = (content: string) => {
+    const firstLine = content.split('\n')[0]?.replace(/^#+\s*/, '').slice(0, 60);
+    createNote({
+      title: firstLine || 'Lax AI Note',
+      content,
+      category: 'AI',
+    });
+    onNoteCreated();
+  };
+
+  return (
+    <div className="flex-1 flex flex-col overflow-hidden px-7 pt-4">
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 nav-pill-purple rounded-full flex items-center justify-center">
+            <Sparkles className="w-4 h-4 text-white" />
+          </div>
+          <div>
+            <h1 className="text-lg font-semibold text-white">
+              {mode === 'ai' ? 'Lax AI Studio' : 'Notes Chat'}
+            </h1>
+            <p className="text-[11px] text-zinc-500">
+              {configured
+                ? `Connected (${db.profile.aiProvider?.model || 'default model'})`
+                : 'No AI endpoint configured'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {db.chatSessions.length > 0 && (
+            <button
+              type="button"
+              onClick={clearChat}
+              aria-label="Clear chat history"
+              className="w-9 h-9 glass-pill rounded-full flex items-center justify-center text-zinc-400"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label="Configure AI provider"
+            className="w-9 h-9 glass-pill rounded-full flex items-center justify-center text-white"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {!configured && (
+        <div className="glass-pill rounded-[24px] p-4 mb-4 flex items-center justify-between gap-3">
+          <p className="text-xs text-zinc-300 leading-relaxed">
+            Configure an OpenAI-compatible API endpoint in Settings to chat with
+            your notes, or select notes below to compile them locally.
+          </p>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="shrink-0 px-4 py-2 rounded-full bg-white text-black text-xs font-semibold"
+          >
+            Setup
+          </button>
+        </div>
+      )}
+
+      {db.notes.length > 0 && (
+        <div className="mb-4">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[11px] text-zinc-500">
+              Context notes ({selectedNoteIds.length || 'all'})
+            </span>
+            {selectedNoteIds.length > 0 && (
+              <button
+                type="button"
+                onClick={handleCompileSelected}
+                className="text-[11px] text-[#A78BFA] hover:underline"
+              >
+                Combine into Note
+              </button>
+            )}
+          </div>
+          <div className="flex gap-2 overflow-x-auto hide-scrollbar">
+            {db.notes.map((note) => {
+              const active = selectedNoteIds.includes(note.id);
+              return (
+                <button
+                  key={note.id}
+                  type="button"
+                  onClick={() => toggleNoteSelection(note.id)}
+                  className={`shrink-0 px-3.5 py-1.5 rounded-full text-[11px] border transition-colors ${
+                    active
+                      ? 'nav-pill-purple text-white border-transparent'
+                      : 'glass-pill text-zinc-300'
+                  }`}
+                >
+                  {note.title}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <div className="mb-3 px-4 py-2.5 rounded-2xl bg-red-500/15 border border-red-500/30 text-xs text-red-200">
+          {error}
+        </div>
+      )}
+
+      <div className="flex-1 overflow-y-auto hide-scrollbar space-y-3 pb-4">
+        {db.chatSessions.length === 0 ? (
+          <div className="glass-pill rounded-[24px] p-6 text-center mt-4">
+            <p className="text-sm font-medium text-white mb-1">
+              No messages yet
+            </p>
+            <p className="text-xs text-zinc-500">
+              Ask a question grounded in your local notes or combine selected
+              notes into a single draft.
+            </p>
+          </div>
+        ) : (
+          db.chatSessions.map((msg) => (
+            <div
+              key={msg.id}
+              className={`rounded-[24px] p-4 text-xs leading-relaxed ${
+                msg.role === 'user'
+                  ? 'bg-white/10 text-white ml-8'
+                  : 'glass-pill text-zinc-200 mr-4'
+              }`}
+            >
+              <p className="whitespace-pre-wrap">{msg.content}</p>
+              {msg.role === 'assistant' && (
+                <button
+                  type="button"
+                  onClick={() => handleSaveReplyAsNote(msg.content)}
+                  className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-[#FF8C69] hover:underline"
+                >
+                  <FilePlus className="w-3.5 h-3.5" />
+                  Save as Note
+                </button>
+              )}
+            </div>
+          ))
+        )}
+      </div>
+
+      <form onSubmit={handleSend} className="pb-28 pt-2 flex items-center gap-2">
+        <input
+          type="text"
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          placeholder={
+            configured ? 'Ask Lax AI about your notes...' : 'Configure AI in Settings first...'
+          }
+          className="flex-1 glass-pill rounded-full px-4 py-3 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/30"
+        />
+        <button
+          type="submit"
+          disabled={loading || !prompt.trim()}
+          aria-label="Send message"
+          className="w-11 h-11 nav-pill-purple rounded-full flex items-center justify-center text-white disabled:opacity-40"
+        >
+          <Send className="w-4 h-4" />
+        </button>
+      </form>
+    </div>
+  );
+}

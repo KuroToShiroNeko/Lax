@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "targets": {
+    "/": {
+      "targetKind": "new-ui",
+      "projectId": "215c8b03-2ac4-4e4a-ae95-c49f8bed0ce6",
+      "activeDraftId": "383daebe-8db5-4f98-80b8-fc237579d5f0",
+      "designSystemPath": ".superdesign/design-system.md",
+      "drafts": {
+        "383daebe-8db5-4f98-80b8-fc237579d5f0": {
+          "title": "Rename to Lax",
+          "visualDirection": "pure black minimal glassmorphism with coral-orange and soft lavender pills",
+          "currentVersion": 6
+        }
+      },
+      "updatedAt": "2026-12-05T01:29:00.000Z"
+    }
+  }
+}
