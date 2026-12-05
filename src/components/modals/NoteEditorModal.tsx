@@ -77,25 +77,25 @@ export function NoteEditorModal({
       role="dialog"
       aria-modal="true"
       aria-label={note ? 'Edit Note' : 'New Note'}
-      className="absolute inset-0 z-50 bg-black/80 backdrop-blur-xl flex flex-col"
+      className="absolute inset-0 z-50 bg-black/95 backdrop-blur-xl flex flex-col safe-pt"
     >
-      <form onSubmit={handleSubmit} className="flex flex-col h-full px-6 py-5">
+      <form onSubmit={handleSubmit} className="flex flex-col h-full px-6 py-4">
         <div className="flex items-center justify-between mb-5">
           <button
             type="button"
             onClick={onClose}
             aria-label="Close editor"
-            className="w-10 h-10 glass-pill rounded-full flex items-center justify-center"
+            className="w-11 h-11 glass-pill rounded-full flex items-center justify-center active:scale-95 transition-transform"
           >
-            <X className="w-4 h-4 text-white" />
+            <X className="w-5 h-5 text-white" />
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={() => setPinned((p) => !p)}
               aria-label={pinned ? 'Unpin note' : 'Pin note'}
-              className={`w-10 h-10 rounded-full flex items-center justify-center border transition-colors ${
+              className={`w-11 h-11 rounded-full flex items-center justify-center border transition-colors active:scale-95 ${
                 pinned
                   ? 'nav-pill-orange text-black border-transparent'
                   : 'glass-pill text-white border-white/10'
@@ -111,14 +111,14 @@ export function NoteEditorModal({
                   onClose();
                 }}
                 aria-label="Delete note"
-                className="w-10 h-10 glass-pill rounded-full flex items-center justify-center text-red-400 hover:bg-red-500/20"
+                className="w-11 h-11 glass-pill rounded-full flex items-center justify-center text-red-400 hover:bg-red-500/20 active:scale-95"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
             )}
             <button
               type="submit"
-              className="px-5 py-2.5 rounded-full nav-pill-orange text-black text-xs font-semibold"
+              className="px-5 py-3 rounded-full nav-pill-orange text-black text-xs font-semibold active:scale-95 transition-transform"
             >
               Save
             </button>

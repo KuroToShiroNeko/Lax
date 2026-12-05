@@ -17,9 +17,9 @@ export function NotificationsModal({ open, onClose }: NotificationsModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label="Notifications"
-      className="absolute inset-0 z-50 bg-black/85 backdrop-blur-xl flex flex-col"
+      className="absolute inset-0 z-50 bg-black/95 backdrop-blur-xl flex flex-col safe-pt"
     >
-      <div className="flex items-center justify-between px-6 py-5 border-b border-white/5">
+      <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-white/10">
         <h2 className="text-base font-semibold text-white">Activity</h2>
         <div className="flex items-center gap-2">
           {db.notifications.length > 0 && (
@@ -28,7 +28,7 @@ export function NotificationsModal({ open, onClose }: NotificationsModalProps) {
                 type="button"
                 onClick={markAllNotificationsRead}
                 aria-label="Mark all read"
-                className="w-9 h-9 glass-pill rounded-full flex items-center justify-center"
+                className="w-10 h-10 glass-pill rounded-full flex items-center justify-center"
               >
                 <CheckCheck className="w-4 h-4 text-white" />
               </button>
@@ -36,7 +36,7 @@ export function NotificationsModal({ open, onClose }: NotificationsModalProps) {
                 type="button"
                 onClick={clearNotifications}
                 aria-label="Clear activity"
-                className="w-9 h-9 glass-pill rounded-full flex items-center justify-center text-zinc-400 hover:text-red-300"
+                className="w-10 h-10 glass-pill rounded-full flex items-center justify-center text-zinc-400 hover:text-red-300"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -46,9 +46,9 @@ export function NotificationsModal({ open, onClose }: NotificationsModalProps) {
             type="button"
             onClick={onClose}
             aria-label="Close notifications"
-            className="w-9 h-9 glass-pill rounded-full flex items-center justify-center"
+            className="w-11 h-11 glass-pill rounded-full flex items-center justify-center"
           >
-            <X className="w-4 h-4 text-white" />
+            <X className="w-5 h-5 text-white" />
           </button>
         </div>
       </div>

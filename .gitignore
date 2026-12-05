@@ -4,7 +4,6 @@ dist-apk/
 *.local
 .env
 .env.*
-.superdesign/tmp/
 
 # Android / Gradle build artifacts
 android/local.properties

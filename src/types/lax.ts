@@ -1,6 +1,9 @@
 export type NavTab = 'home' | 'chat' | 'ai' | 'notes' | 'discover';
 
+export type AiProviderId = 'openai' | 'grok' | 'gemini' | 'custom';
+
 export interface AiProviderConfig {
+  provider: AiProviderId;
   endpoint: string;
   apiKey: string;
   model: string;

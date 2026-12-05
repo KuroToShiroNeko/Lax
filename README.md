@@ -1,6 +1,6 @@
 # Lax — Minimal Dark Notes App
 
-Lax is a pure-black, glassmorphic notes application designed on [Superdesign](https://superdesign.dev/teams/ff370325-16eb-4027-8391-27688d1b7f3e/projects/215c8b03-2ac4-4e4a-ae95-c49f8bed0ce6), backed by a typed **`localStorage` database** with **zero stock or hardcoded data**, and packaged for **Android** via Capacitor.
+Lax is a pure-black, glassmorphic notes application backed by a typed **`localStorage` database** with **zero stock or hardcoded data**, and packaged for **Android** via Capacitor.
 
 ---
 
@@ -24,7 +24,10 @@ Lax is a pure-black, glassmorphic notes application designed on [Superdesign](ht
   - `Plus Jakarta Sans` typography bundled offline (`@fontsource/plus-jakarta-sans`)
   - Time-aware greeting (`Good morning` / `Good afternoon` / `Good evening`)
   - Floating 5-pill bottom dock (`Home`, `Chat`, `Lax AI`, `Notes`, `Library Explorer`)
-- **Lax AI Studio & Notes Chat:** Connect any OpenAI-compatible API endpoint + key in Settings (stored only in local storage) or combine selected notes locally into structured outlines.
+- **Multi-Provider Lax AI Studio & Notes Chat:**
+  - Supports **OpenAI** (`gpt-5.2`, `gpt-5.1`, `gpt-5`, `gpt-5-mini`, `gpt-4.1`), **xAI Grok** (`grok-4.7`, `grok-4.6`, `grok-4.3`, `grok-4.20-reasoning`), **Google Gemini** (`gemini-4-hydrogen`, `gemini-4-argon`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.8-flash`), or any custom OpenAI-compatible endpoint
+  - Live model discovery directly from your configured provider's API
+  - All API keys stay strictly in your device's `localStorage`
 - **Create Podcast:** Compile saved notes into a spoken script and listen using native speech synthesis (`window.speechSynthesis`).
 
 ---
@@ -41,16 +44,15 @@ Lax is a pure-black, glassmorphic notes application designed on [Superdesign](ht
 
 ```text
 ├── .github/workflows/android-apk.yml   # CI workflow building & publishing Lax.apk
-├── .superdesign/                       # Design system & Superdesign resume metadata
 ├── android/                            # Native Capacitor Android project
 ├── src/
 │   ├── components/                     # Layout shell, Home cards, Modals
 │   ├── context/LaxDbContext.tsx        # Reactive React wrapper around laxDb
 │   ├── db/                             # Schema, localStorage engine, unit tests
-│   ├── services/aiService.ts           # User-configured AI & local note/podcast compilers
+│   ├── services/aiService.ts           # OpenAI / Grok / Gemini & local note compilers
 │   ├── styles/index.css                # Pure black theme & glassmorphism utilities
 │   ├── types/lax.ts                    # TypeScript interfaces
-│   ├── utils/time.ts                   # Live greeting & date formatting helpers
+│   ├── utils/                          # Image resizing, greeting & date helpers
 │   └── views/                          # Home, Notes, Folders, AI, Podcast, Explorer
 ├── capacitor.config.ts
 ├── package.json

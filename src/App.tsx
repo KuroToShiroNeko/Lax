@@ -37,6 +37,7 @@ function LaxWorkspace() {
 
   useEffect(() => {
     if (Capacitor.isNativePlatform()) {
+      StatusBar.setOverlaysWebView({ overlay: false }).catch(() => undefined);
       StatusBar.setStyle({ style: Style.Dark }).catch(() => undefined);
       StatusBar.setBackgroundColor({ color: '#000000' }).catch(() => undefined);
     }

@@ -45,4 +45,22 @@ describe('Lax App', () => {
     expect(screen.getByText('Projects')).toBeInTheDocument();
     expect(screen.getByText('Roadmap')).toBeInTheDocument();
   });
+
+  it('supports switching between OpenAI, Grok, and Gemini providers in Settings', () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Gemini' }));
+    fireEvent.change(screen.getByLabelText('AI API key'), {
+      target: { value: 'AIza-demo-key' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }));
+
+    expect(
+      screen.getByText('Settings saved to local storage.'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lax AI' }));
+    expect(screen.getByText(/Gemini · gemini-4-hydrogen/)).toBeInTheDocument();
+  });
 });

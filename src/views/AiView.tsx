@@ -2,10 +2,12 @@ import React, { useState } from 'react';
 import { FilePlus, Send, Settings, Sparkles, Trash2 } from 'lucide-react';
 import { useLaxDb } from '../context/LaxDbContext';
 import {
+  AI_PROVIDER_PRESETS,
   AiNotConfiguredError,
   askLaxAi,
   compileNotesIntoOutline,
   isAiConfigured,
+  resolveProviderId,
 } from '../services/aiService';
 
 interface AiViewProps {
@@ -13,6 +15,12 @@ interface AiViewProps {
   onOpenSettings: () => void;
   onNoteCreated: () => void;
 }
+
+const QUICK_PROMPTS = [
+  'Summarize my notes clearly',
+  'Extract key action items',
+  'Create a structured study guide',
+];
 
 export function AiView({ mode, onOpenSettings, onNoteCreated }: AiViewProps) {
   const { db, appendChatMessage, clearChat, createNote } = useLaxDb();
@@ -22,6 +30,10 @@ export function AiView({ mode, onOpenSettings, onNoteCreated }: AiViewProps) {
   const [selectedNoteIds, setSelectedNoteIds] = useState<string[]>([]);
 
   const configured = isAiConfigured(db.profile.aiProvider);
+  const providerId = resolveProviderId(db.profile.aiProvider);
+  const providerPreset = AI_PROVIDER_PRESETS[providerId];
+  const activeModel =
+    db.profile.aiProvider?.model || providerPreset.defaultModel;
 
   const toggleNoteSelection = (id: string) => {
     setSelectedNoteIds((prev) =>
@@ -29,9 +41,8 @@ export function AiView({ mode, onOpenSettings, onNoteCreated }: AiViewProps) {
     );
   };
 
-  const handleSend = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = prompt.trim();
+  const runPrompt = async (text: string) => {
+    const trimmed = text.trim();
     if (!trimmed || loading) return;
     setError(null);
     setPrompt('');
@@ -59,6 +70,11 @@ export function AiView({ mode, onOpenSettings, onNoteCreated }: AiViewProps) {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runPrompt(prompt);
   };
 
   const handleCompileSelected = () => {
@@ -92,7 +108,7 @@ export function AiView({ mode, onOpenSettings, onNoteCreated }: AiViewProps) {
     <div className="flex-1 flex flex-col overflow-hidden px-7 pt-4">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 nav-pill-purple rounded-full flex items-center justify-center">
+          <div className="w-10 h-10 nav-pill-purple rounded-full flex items-center justify-center">
             <Sparkles className="w-4 h-4 text-white" />
           </div>
           <div>
@@ -101,8 +117,8 @@ export function AiView({ mode, onOpenSettings, onNoteCreated }: AiViewProps) {
             </h1>
             <p className="text-[11px] text-zinc-500">
               {configured
-                ? `Connected (${db.profile.aiProvider?.model || 'default model'})`
-                : 'No AI endpoint configured'}
+                ? `${providerPreset.name} · ${activeModel}`
+                : 'No AI provider configured'}
             </p>
           </div>
         </div>
@@ -113,7 +129,7 @@ export function AiView({ mode, onOpenSettings, onNoteCreated }: AiViewProps) {
               type="button"
               onClick={clearChat}
               aria-label="Clear chat history"
-              className="w-9 h-9 glass-pill rounded-full flex items-center justify-center text-zinc-400"
+              className="w-10 h-10 glass-pill rounded-full flex items-center justify-center text-zinc-400"
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -122,7 +138,7 @@ export function AiView({ mode, onOpenSettings, onNoteCreated }: AiViewProps) {
             type="button"
             onClick={onOpenSettings}
             aria-label="Configure AI provider"
-            className="w-9 h-9 glass-pill rounded-full flex items-center justify-center text-white"
+            className="w-10 h-10 glass-pill rounded-full flex items-center justify-center text-white"
           >
             <Settings className="w-4 h-4" />
           </button>
@@ -132,8 +148,8 @@ export function AiView({ mode, onOpenSettings, onNoteCreated }: AiViewProps) {
       {!configured && (
         <div className="glass-pill rounded-[24px] p-4 mb-4 flex items-center justify-between gap-3">
           <p className="text-xs text-zinc-300 leading-relaxed">
-            Configure an OpenAI-compatible API endpoint in Settings to chat with
-            your notes, or select notes below to compile them locally.
+            Add an OpenAI, Grok, or Gemini API key in Settings to chat with your
+            notes, or select notes below to combine them locally.
           </p>
           <button
             type="button"
@@ -146,7 +162,7 @@ export function AiView({ mode, onOpenSettings, onNoteCreated }: AiViewProps) {
       )}
 
       {db.notes.length > 0 && (
-        <div className="mb-4">
+        <div className="mb-3">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] text-zinc-500">
               Context notes ({selectedNoteIds.length || 'all'})
@@ -183,6 +199,22 @@ export function AiView({ mode, onOpenSettings, onNoteCreated }: AiViewProps) {
         </div>
       )}
 
+      {configured && db.notes.length > 0 && (
+        <div className="flex gap-2 overflow-x-auto hide-scrollbar mb-3 shrink-0">
+          {QUICK_PROMPTS.map((q) => (
+            <button
+              key={q}
+              type="button"
+              disabled={loading}
+              onClick={() => runPrompt(q)}
+              className="shrink-0 px-3 py-1.5 glass-pill rounded-full text-[11px] text-zinc-300 hover:text-white disabled:opacity-40"
+            >
+              {q}
+            </button>
+          ))}
+        </div>
+      )}
+
       {error && (
         <div className="mb-3 px-4 py-2.5 rounded-2xl bg-red-500/15 border border-red-500/30 text-xs text-red-200">
           {error}
@@ -193,7 +225,7 @@ export function AiView({ mode, onOpenSettings, onNoteCreated }: AiViewProps) {
         {db.chatSessions.length === 0 ? (
           <div className="glass-pill rounded-[24px] p-6 text-center mt-4">
             <p className="text-sm font-medium text-white mb-1">
-              No messages yet
+              {loading ? 'Thinking...' : 'No messages yet'}
             </p>
             <p className="text-xs text-zinc-500">
               Ask a question grounded in your local notes or combine selected
@@ -232,7 +264,9 @@ export function AiView({ mode, onOpenSettings, onNoteCreated }: AiViewProps) {
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
           placeholder={
-            configured ? 'Ask Lax AI about your notes...' : 'Configure AI in Settings first...'
+            configured
+              ? `Ask ${providerPreset.name} about your notes...`
+              : 'Configure AI in Settings first...'
           }
           className="flex-1 glass-pill rounded-full px-4 py-3 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/30"
         />
