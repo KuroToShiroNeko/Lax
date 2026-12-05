@@ -8,6 +8,7 @@ import {
   Table2,
   Zap,
 } from 'lucide-react';
+import { LaxLogo } from '../common/LaxLogo';
 
 interface HeroAiCardProps {
   onOpenMyNotes: () => void;
@@ -39,8 +40,9 @@ export function HeroAiCard({
         <button
           type="button"
           onClick={onOpenAiCreate}
-          className="block mx-auto mb-5 transition-opacity hover:opacity-90 active:scale-[0.99]"
+          className="flex flex-col items-center gap-3 mx-auto mb-5 transition-opacity hover:opacity-90 active:scale-[0.99]"
         >
+          <LaxLogo size="md" />
           <h1 className="text-2xl font-semibold leading-tight text-white">
             Create Note with
             <br />

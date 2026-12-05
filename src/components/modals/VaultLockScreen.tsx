@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Lock } from 'lucide-react';
+import { LaxLogo } from '../common/LaxLogo';
 
 interface VaultLockScreenProps {
   onUnlock: (passphrase: string) => Promise<boolean>;
@@ -30,8 +31,11 @@ export function VaultLockScreen({ onUnlock }: VaultLockScreenProps) {
         onSubmit={handleSubmit}
         className="w-full max-w-[360px] glass-folder rounded-[32px] p-7 text-center space-y-5 border border-white/10"
       >
-        <div className="w-14 h-14 mx-auto nav-pill-purple rounded-full flex items-center justify-center">
-          <Lock className="w-6 h-6 text-white" />
+        <div className="relative w-16 h-16 mx-auto flex items-center justify-center">
+          <LaxLogo size="md" className="w-16 h-16 rounded-[20px]" />
+          <span className="absolute -bottom-1 -right-1 w-6 h-6 nav-pill-purple rounded-full flex items-center justify-center border border-black">
+            <Lock className="w-3 h-3 text-white" />
+          </span>
         </div>
         <div>
           <h1 className="text-lg font-semibold text-white">Lax Vault Locked</h1>
