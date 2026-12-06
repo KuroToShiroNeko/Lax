@@ -12,10 +12,11 @@ describe('aiService', () => {
   });
 
   it('provides valid production model defaults for OpenAI, Anthropic, Grok, Gemini, and Ollama', () => {
-    expect(AI_PROVIDER_PRESETS.openai.defaultModel).toBe('gpt-4.1-mini');
-    expect(AI_PROVIDER_PRESETS.anthropic.defaultModel).toBe('claude-sonnet-4-5');
-    expect(AI_PROVIDER_PRESETS.grok.defaultModel).toBe('grok-3-mini');
-    expect(AI_PROVIDER_PRESETS.gemini.defaultModel).toBe('gemini-2.5-flash');
+    expect(AI_PROVIDER_PRESETS.openai.defaultModel).toBe('gpt-6.2-sol');
+    expect(AI_PROVIDER_PRESETS.anthropic.defaultModel).toBe('claude-sonnet-5-5');
+    expect(AI_PROVIDER_PRESETS.grok.defaultModel).toBe('grok-4.7');
+    expect(AI_PROVIDER_PRESETS.gemini.defaultModel).toBe('gemini-4-hydrogen');
+    expect(AI_PROVIDER_PRESETS.ollama.defaultModel).toBe('qwen3.8');
     expect(AI_PROVIDER_PRESETS.custom.requiresKey).toBe(false);
   });
 
@@ -32,7 +33,7 @@ describe('aiService', () => {
       provider: 'gemini' as const,
       endpoint: AI_PROVIDER_PRESETS.gemini.defaultEndpoint,
       apiKey: 'AIza-test-key',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-4-hydrogen',
     };
 
     expect(isAiConfigured(config)).toBe(true);
@@ -46,7 +47,7 @@ describe('aiService', () => {
 
     expect(reply).toBe('Gemini summary');
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent',
       expect.objectContaining({
         method: 'POST',
         headers: expect.objectContaining({ 'x-goog-api-key': 'AIza-test-key' }),
@@ -70,7 +71,7 @@ describe('aiService', () => {
         provider: 'grok',
         endpoint: AI_PROVIDER_PRESETS.grok.defaultEndpoint,
         apiKey: 'xai-test-key',
-        model: 'grok-3-mini',
+        model: 'grok-4.7',
       },
     });
 
@@ -110,7 +111,7 @@ describe('aiService', () => {
         provider: 'anthropic',
         endpoint: AI_PROVIDER_PRESETS.anthropic.defaultEndpoint,
         apiKey: 'sk-ant-test',
-        model: 'claude-sonnet-4-5',
+        model: 'claude-sonnet-5-5',
       },
     });
     expect(anthropicReply).toContain('Anthropic reply');

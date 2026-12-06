@@ -44,13 +44,13 @@ import { LaxDbProvider } from '../context/LaxDbContext';
 import { parseSearchQuery, searchNotes } from '../search/searchEngine';
 import { InlineMarkdown } from '../editor/components/InlineMarkdown';
 
-describe('Beta Test Report Verification Suite (v1.2.3)', () => {
+describe('Beta Test Report Verification Suite (v1.2.4)', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     window.localStorage.removeItem(LAX_DB_STORAGE_KEY);
   });
 
-  it('retains Gemini 1.5/2.0/2.5 production models when fetching live models and supports keyless custom LAN', async () => {
+  it('retains latest Gemini production models while filtering deprecated ones and supports keyless custom LAN', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue({
@@ -58,18 +58,23 @@ describe('Beta Test Report Verification Suite (v1.2.3)', () => {
         json: async () => ({
           models: [
             {
+              name: 'models/gemini-4-hydrogen',
+              displayName: 'Gemini 4 Hydrogen',
+              supportedGenerationMethods: ['generateContent'],
+            },
+            {
+              name: 'models/gemini-4-neon',
+              displayName: 'Gemini 4 Neon',
+              supportedGenerationMethods: ['generateContent'],
+            },
+            {
+              name: 'models/gemini-4-carbon',
+              displayName: 'Gemini 4 Carbon',
+              supportedGenerationMethods: ['generateContent'],
+            },
+            {
               name: 'models/gemini-2.5-flash',
-              displayName: 'Gemini 2.5 Flash',
-              supportedGenerationMethods: ['generateContent'],
-            },
-            {
-              name: 'models/gemini-2.5-pro',
-              displayName: 'Gemini 2.5 Pro',
-              supportedGenerationMethods: ['generateContent'],
-            },
-            {
-              name: 'models/gemini-2.0-flash',
-              displayName: 'Gemini 2.0 Flash',
+              displayName: 'Gemini 2.5 Flash (Deprecated)',
               supportedGenerationMethods: ['generateContent'],
             },
             {
@@ -88,9 +93,9 @@ describe('Beta Test Report Verification Suite (v1.2.3)', () => {
       apiKey: 'AIza-demo',
     });
     expect(models.map((m) => m.id)).toEqual([
-      'gemini-2.5-flash',
-      'gemini-2.5-pro',
-      'gemini-2.0-flash',
+      'gemini-4-hydrogen',
+      'gemini-4-neon',
+      'gemini-4-carbon',
     ]);
 
     expect(
@@ -366,10 +371,19 @@ describe('Beta Test Report Verification Suite (v1.2.3)', () => {
       provider: 'gemini',
       endpoint: AI_PROVIDER_PRESETS.gemini.defaultEndpoint,
       apiKey: 'AIza-demo',
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-2.5-flash',
     };
     const migrated = migrateDatabase(legacyDb);
-    expect(migrated.profile.aiProvider?.model).toBe('gemini-2.5-flash');
+    expect(migrated.profile.aiProvider?.model).toBe('gemini-4-hydrogen');
+
+    const legacyGrok = createEmptyDatabase();
+    legacyGrok.profile.aiProvider = {
+      provider: 'grok',
+      endpoint: AI_PROVIDER_PRESETS.grok.defaultEndpoint,
+      apiKey: 'xai-demo',
+      model: 'grok-3-mini',
+    };
+    expect(migrateDatabase(legacyGrok).profile.aiProvider?.model).toBe('grok-4.3');
 
     const dbApi = createLaxDb(window.localStorage, null);
     const created = dbApi.notesRepo.create({
@@ -866,7 +880,7 @@ describe('Beta Test Report Verification Suite (v1.2.3)', () => {
         provider: 'grok',
         endpoint: AI_PROVIDER_PRESETS.grok.defaultEndpoint,
         apiKey: 'wrong-key',
-        model: 'grok-3-mini',
+        model: 'grok-4.7',
       }),
     ).rejects.toThrow('Grok (xAI) request failed (400): Incorrect API key provided.');
 
@@ -879,7 +893,7 @@ describe('Beta Test Report Verification Suite (v1.2.3)', () => {
       provider: 'grok',
       endpoint: AI_PROVIDER_PRESETS.grok.defaultEndpoint,
       apiKey: 'xai-valid',
-      model: 'grok-3-mini',
+      model: 'grok-4.7',
     });
     expect(okRes.ok).toBe(true);
 

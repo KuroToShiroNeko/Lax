@@ -559,7 +559,9 @@ export async function fetchProviderModels(params: {
       'Failed to fetch Gemini models',
     );
     const nonChatPattern = /(imagen|veo|embedding|aqa)/i;
-    const models = (data.models ?? [])
+    const deprecatedGeminiPattern =
+      /^(?:gemini-(?:1\.|2\.0|2\.5|4-argon))/i;
+    const rawModels = (data.models ?? [])
       .filter(
         (m) =>
           m.name &&
@@ -570,6 +572,10 @@ export async function fetchProviderModels(params: {
         const id = (m.name ?? '').replace(/^models\//, '');
         return { id, label: m.displayName ? `${m.displayName} (${id})` : id };
       });
+    const currentOnly = rawModels.filter(
+      (m) => !deprecatedGeminiPattern.test(m.id),
+    );
+    const models = currentOnly.length > 0 ? currentOnly : rawModels;
     return models.length > 0 ? models : preset.models;
   }
 
@@ -587,12 +593,18 @@ export async function fetchProviderModels(params: {
       },
       'Failed to fetch Anthropic models',
     );
-    const models = (data.data ?? [])
+    const deprecatedAnthropicPattern =
+      /^(?:claude-(?:3-|4-|4\.5|sonnet-4|opus-4|haiku-4))/i;
+    const rawModels = (data.data ?? [])
       .filter((m) => m.id)
       .map((m) => ({
         id: m.id!,
         label: m.display_name ? `${m.display_name} (${m.id})` : m.id!,
       }));
+    const currentOnly = rawModels.filter(
+      (m) => !deprecatedAnthropicPattern.test(m.id),
+    );
+    const models = currentOnly.length > 0 ? currentOnly : rawModels;
     return models.length > 0 ? models : preset.models;
   }
 
@@ -611,11 +623,25 @@ export async function fetchProviderModels(params: {
 
   const ignoredPattern =
     /(embedding|whisper|tts|dall-e|moderation|realtime|transcribe|imagine|image|video|sora|babbage|davinci)/i;
+  const deprecatedCloudPattern =
+    params.provider === 'openai'
+      ? /^(?:gpt-3\.5|gpt-4(?!\.5)?$|gpt-4-|gpt-4o|gpt-4\.1|gpt-5(?!\.4)|o1|o3|o4-mini)/i
+      : params.provider === 'grok'
+        ? /^(?:grok-(?:beta|2|3|4-0709|4-fast|code-fast))/i
+        : null;
+
   const ids = (data.data ?? [])
     .map((item) => item.id?.trim() ?? '')
     .filter((id) => id && !ignoredPattern.test(id))
     .sort((a, b) => b.localeCompare(a));
-  const unique = Array.from(new Set(ids)).map((id) => ({ id, label: id }));
+  const filteredIds = deprecatedCloudPattern
+    ? ids.filter((id) => !deprecatedCloudPattern.test(id))
+    : ids;
+  const effectiveIds = filteredIds.length > 0 ? filteredIds : ids;
+  const unique = Array.from(new Set(effectiveIds)).map((id) => ({
+    id,
+    label: id,
+  }));
   return unique.length > 0 ? unique : preset.models;
 }
 
