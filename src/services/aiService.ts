@@ -24,17 +24,24 @@ import type {
 export {
   AI_PROVIDER_PRESETS,
   AiNotConfiguredError,
+  CUSTOM_ENDPOINT_TEMPLATES,
+  detectApiKeyMismatch,
   isAiConfigured,
   resolveProviderId,
   type AiModelOption,
   type AiProviderPreset,
+  type ApiKeyMismatchHint,
+  type CustomEndpointTemplate,
 } from './aiPresets';
 export { selectBoundedNotesContext } from './aiContext';
 export {
   compileNotesIntoOutline,
   compilePodcastScriptFromNotes,
 } from './contentCompilers';
-export { fetchProviderModels as fetchAvailableModels } from './aiProviders';
+export {
+  fetchProviderModels as fetchAvailableModels,
+  testAiConnection,
+} from './aiProviders';
 export type {
   AgentPendingProposal,
   AgentToolContext,

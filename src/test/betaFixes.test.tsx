@@ -3,9 +3,11 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import {
   AI_PROVIDER_PRESETS,
   askLaxAi,
+  detectApiKeyMismatch,
   fetchAvailableModels,
   isAiConfigured,
   selectBoundedNotesContext,
+  testAiConnection,
   type AgentToolExecutionLog,
 } from '../services/aiService';
 import {
@@ -35,13 +37,14 @@ import {
 import { normalizeOpenAiCompatibleBaseUrl } from '../services/aiProviders';
 import { extractAttachmentTextWithAi } from '../utils/attachments';
 import { NoteEditorModal } from '../components/modals/NoteEditorModal';
+import { SettingsModal } from '../components/modals/SettingsModal';
 import { QuickCaptureModal } from '../components/modals/QuickCaptureModal';
 import { AppErrorBoundary } from '../components/common/AppErrorBoundary';
 import { LaxDbProvider } from '../context/LaxDbContext';
 import { parseSearchQuery, searchNotes } from '../search/searchEngine';
 import { InlineMarkdown } from '../editor/components/InlineMarkdown';
 
-describe('Beta Test Report Verification Suite (v1.2.2)', () => {
+describe('Beta Test Report Verification Suite (v1.2.3)', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     window.localStorage.removeItem(LAX_DB_STORAGE_KEY);
@@ -640,6 +643,8 @@ describe('Beta Test Report Verification Suite (v1.2.2)', () => {
         <QuickCaptureModal open initialMode="voice" onClose={() => {}} />
       </LaxDbProvider>,
     );
+    const errNode = await screen.findByText(/Microphone permission denied\./i);
+    expect(errNode).toBeInTheDocument();
     expect(screen.getAllByText(/Microphone permission denied\./i)).toHaveLength(1);
     qc.unmount();
 
@@ -831,5 +836,64 @@ describe('Beta Test Report Verification Suite (v1.2.2)', () => {
     );
     expect(container.querySelectorAll('.katex')).toHaveLength(1);
     expect(container.textContent).toContain('Budget $10 to $20, $10-$20, and $5 plus');
+  });
+
+  it('cleans JSON API errors, detects cross-provider key mismatches, tests AI connection, and isolates provider keys in Settings', async () => {
+    expect(detectApiKeyMismatch('gsk_abc123', 'grok')?.suggestedTemplateId).toBe(
+      'groq',
+    );
+    expect(detectApiKeyMismatch('AIzaSy123', 'openai')?.suggestedProvider).toBe(
+      'gemini',
+    );
+    expect(detectApiKeyMismatch('xai-123', 'grok')).toBeNull();
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        statusText: 'Bad Request',
+        text: async () =>
+          JSON.stringify({
+            code: 'invalid-argument',
+            error: 'Incorrect API key provided.',
+          }),
+      }),
+    );
+
+    await expect(
+      testAiConnection({
+        provider: 'grok',
+        endpoint: AI_PROVIDER_PRESETS.grok.defaultEndpoint,
+        apiKey: 'wrong-key',
+        model: 'grok-3-mini',
+      }),
+    ).rejects.toThrow('Grok (xAI) request failed (400): Incorrect API key provided.');
+
+    const fetchOk = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: 'OK' } }] }),
+    });
+    vi.stubGlobal('fetch', fetchOk);
+    const okRes = await testAiConnection({
+      provider: 'grok',
+      endpoint: AI_PROVIDER_PRESETS.grok.defaultEndpoint,
+      apiKey: 'xai-valid',
+      model: 'grok-3-mini',
+    });
+    expect(okRes.ok).toBe(true);
+
+    // Switching providers in SettingsModal must not leak old provider's key into the new provider
+    render(
+      <LaxDbProvider>
+        <SettingsModal open onClose={() => {}} />
+      </LaxDbProvider>,
+    );
+    const keyInput = screen.getByLabelText('AI API key') as HTMLInputElement;
+    fireEvent.change(keyInput, { target: { value: 'sk-openai-123' } });
+    expect(keyInput.value).toBe('sk-openai-123');
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Grok' }));
+    expect((screen.getByLabelText('AI API key') as HTMLInputElement).value).toBe('');
   });
 });

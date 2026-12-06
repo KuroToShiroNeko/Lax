@@ -11,8 +11,51 @@ export interface AiProviderPreset {
   defaultEndpoint: string;
   defaultModel: string;
   requiresKey: boolean;
+  keyHint?: string;
   models: AiModelOption[];
 }
+
+export interface CustomEndpointTemplate {
+  id: string;
+  label: string;
+  endpoint: string;
+  defaultModel: string;
+  needsKey: boolean;
+  keyHint?: string;
+}
+
+export const CUSTOM_ENDPOINT_TEMPLATES: CustomEndpointTemplate[] = [
+  {
+    id: 'groq',
+    label: 'Groq Cloud',
+    endpoint: 'https://api.groq.com/openai/v1',
+    defaultModel: 'llama-3.3-70b-versatile',
+    needsKey: true,
+    keyHint: 'gsk_...',
+  },
+  {
+    id: 'openrouter',
+    label: 'OpenRouter',
+    endpoint: 'https://openrouter.ai/api/v1',
+    defaultModel: 'openai/gpt-4.1-mini',
+    needsKey: true,
+    keyHint: 'sk-or-...',
+  },
+  {
+    id: 'lmstudio',
+    label: 'LM Studio',
+    endpoint: 'http://localhost:1234/v1',
+    defaultModel: 'local-model',
+    needsKey: false,
+  },
+  {
+    id: 'lan',
+    label: 'LAN Server',
+    endpoint: 'http://192.168.1.100:11434/v1',
+    defaultModel: 'llama3.3',
+    needsKey: false,
+  },
+];
 
 export const AI_PROVIDER_PRESETS: Record<AiProviderId, AiProviderPreset> = {
   openai: {
@@ -21,6 +64,7 @@ export const AI_PROVIDER_PRESETS: Record<AiProviderId, AiProviderPreset> = {
     defaultEndpoint: 'https://api.openai.com/v1',
     defaultModel: 'gpt-4.1-mini',
     requiresKey: true,
+    keyHint: 'sk-...',
     models: [
       { id: 'gpt-4.1-mini', label: 'GPT-4.1 Mini' },
       { id: 'gpt-4.1', label: 'GPT-4.1' },
@@ -35,6 +79,7 @@ export const AI_PROVIDER_PRESETS: Record<AiProviderId, AiProviderPreset> = {
     defaultEndpoint: 'https://api.anthropic.com/v1',
     defaultModel: 'claude-sonnet-4-5',
     requiresKey: true,
+    keyHint: 'sk-ant-...',
     models: [
       { id: 'claude-sonnet-4-5', label: 'Claude Sonnet 4.5' },
       { id: 'claude-3-7-sonnet-latest', label: 'Claude 3.7 Sonnet' },
@@ -47,6 +92,7 @@ export const AI_PROVIDER_PRESETS: Record<AiProviderId, AiProviderPreset> = {
     defaultEndpoint: 'https://api.x.ai/v1',
     defaultModel: 'grok-3-mini',
     requiresKey: true,
+    keyHint: 'xai-... (console.x.ai)',
     models: [
       { id: 'grok-3-mini', label: 'Grok 3 Mini' },
       { id: 'grok-3', label: 'Grok 3' },
@@ -59,6 +105,7 @@ export const AI_PROVIDER_PRESETS: Record<AiProviderId, AiProviderPreset> = {
     defaultEndpoint: 'https://generativelanguage.googleapis.com/v1beta',
     defaultModel: 'gemini-2.5-flash',
     requiresKey: true,
+    keyHint: 'AIza... (aistudio.google.com)',
     models: [
       { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
       { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
@@ -84,9 +131,58 @@ export const AI_PROVIDER_PRESETS: Record<AiProviderId, AiProviderPreset> = {
     defaultEndpoint: '',
     defaultModel: '',
     requiresKey: false,
+    keyHint: 'Optional API key (e.g. gsk_..., sk-or-...)',
     models: [],
   },
 };
+
+export interface ApiKeyMismatchHint {
+  message: string;
+  suggestedProvider: AiProviderId;
+  suggestedTemplateId?: string;
+}
+
+export function detectApiKeyMismatch(
+  rawKey: string,
+  selectedProvider: AiProviderId,
+): ApiKeyMismatchHint | null {
+  const key = rawKey.trim();
+  if (!key) return null;
+  if (key.startsWith('AIza') && selectedProvider !== 'gemini') {
+    return {
+      message: 'This looks like a Google Gemini key (AIza...).',
+      suggestedProvider: 'gemini',
+    };
+  }
+  if (key.startsWith('xai-') && selectedProvider !== 'grok') {
+    return {
+      message: 'This looks like an xAI Grok key (xai-...).',
+      suggestedProvider: 'grok',
+    };
+  }
+  if (key.startsWith('sk-ant-') && selectedProvider !== 'anthropic') {
+    return {
+      message: 'This looks like an Anthropic Claude key (sk-ant-...).',
+      suggestedProvider: 'anthropic',
+    };
+  }
+  if (key.startsWith('gsk_') && selectedProvider !== 'custom') {
+    return {
+      message:
+        'This looks like a Groq Cloud key (gsk_...), which uses Custom / LAN rather than Grok (xAI).',
+      suggestedProvider: 'custom',
+      suggestedTemplateId: 'groq',
+    };
+  }
+  if (key.startsWith('sk-or-') && selectedProvider !== 'custom') {
+    return {
+      message: 'This looks like an OpenRouter key (sk-or-...).',
+      suggestedProvider: 'custom',
+      suggestedTemplateId: 'openrouter',
+    };
+  }
+  return null;
+}
 
 export class AiNotConfiguredError extends Error {
   constructor() {

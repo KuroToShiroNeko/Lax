@@ -6,7 +6,12 @@ import { askLaxAi, isAiConfigured, selectBoundedNotesContext } from '../services
 import {
   compilePodcastScriptFromNotes,
   splitSpeechChunks,
+  stripMarkdownForSpeech,
 } from '../services/contentCompilers';
+import {
+  isNativeAndroid,
+  startNativeTtsPlayback,
+} from '../native/laxNativeBridge';
 import { formatShortDate } from '../utils/time';
 
 interface PodcastViewProps {
@@ -26,19 +31,24 @@ export function PodcastView({ onBack, onCreateNote }: PodcastViewProps) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const cancelledRef = useRef(false);
+  const stopNativeTtsRef = useRef<(() => void) | null>(null);
 
-  const speechSupported =
+  const nativeAndroid = isNativeAndroid();
+  const webSpeechSupported =
     typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const speechSupported = nativeAndroid || webSpeechSupported;
   const aiReady = isAiConfigured(db.profile.aiProvider);
 
   useEffect(() => {
     return () => {
       cancelledRef.current = true;
-      if (speechSupported) {
+      stopNativeTtsRef.current?.();
+      stopNativeTtsRef.current = null;
+      if (webSpeechSupported) {
         window.speechSynthesis.cancel();
       }
     };
-  }, [speechSupported]);
+  }, [webSpeechSupported]);
 
   const visibleNotes = useMemo(() => {
     const q = filterQuery.trim().toLowerCase();
@@ -112,7 +122,9 @@ export function PodcastView({ onBack, onCreateNote }: PodcastViewProps) {
 
   const stopPlayback = () => {
     cancelledRef.current = true;
-    if (speechSupported) {
+    stopNativeTtsRef.current?.();
+    stopNativeTtsRef.current = null;
+    if (webSpeechSupported) {
       window.speechSynthesis.cancel();
     }
     setPlayingId(null);
@@ -128,7 +140,32 @@ export function PodcastView({ onBack, onCreateNote }: PodcastViewProps) {
       return;
     }
 
-    const chunks = splitSpeechChunks(script);
+    const cleanScript = stripMarkdownForSpeech(script) || script.trim();
+    if (!cleanScript) {
+      setError('This episode has no speakable text.');
+      return;
+    }
+
+    if (nativeAndroid) {
+      setError(null);
+      cancelledRef.current = false;
+      stopNativeTtsRef.current?.();
+      setPlayingId(id);
+      stopNativeTtsRef.current = startNativeTtsPlayback(cleanScript, {
+        onEnd: () => {
+          stopNativeTtsRef.current = null;
+          setPlayingId(null);
+        },
+        onError: (msg) => {
+          stopNativeTtsRef.current = null;
+          setPlayingId(null);
+          setError(msg);
+        },
+      });
+      return;
+    }
+
+    const chunks = splitSpeechChunks(cleanScript);
     if (chunks.length === 0) {
       setError('This episode has no speakable text.');
       return;

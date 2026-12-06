@@ -84,6 +84,40 @@ async function fetchWithTimeout(
   }
 }
 
+function extractCleanProviderErrorMessage(raw: string, fallback: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  try {
+    const parsed = JSON.parse(trimmed) as {
+      error?: string | { message?: string };
+      message?: string;
+      detail?: string;
+    } | null;
+    if (parsed && typeof parsed === 'object') {
+      if (typeof parsed.error === 'string' && parsed.error.trim()) {
+        return parsed.error.trim();
+      }
+      if (
+        parsed.error &&
+        typeof parsed.error === 'object' &&
+        typeof parsed.error.message === 'string' &&
+        parsed.error.message.trim()
+      ) {
+        return parsed.error.message.trim();
+      }
+      if (typeof parsed.message === 'string' && parsed.message.trim()) {
+        return parsed.message.trim();
+      }
+      if (typeof parsed.detail === 'string' && parsed.detail.trim()) {
+        return parsed.detail.trim();
+      }
+    }
+  } catch {
+    // Use plain text fallback
+  }
+  return trimmed;
+}
+
 async function fetchJsonOrThrow<T>(
   url: string,
   init: RequestInit,
@@ -92,9 +126,11 @@ async function fetchJsonOrThrow<T>(
   const response = await fetchWithTimeout(url, init);
   if (!response.ok) {
     const errorText = await response.text().catch(() => '');
-    throw new Error(
-      `${errorPrefix} (${response.status}): ${errorText || response.statusText}`,
+    const cleanMsg = extractCleanProviderErrorMessage(
+      errorText,
+      response.statusText,
     );
+    throw new Error(`${errorPrefix} (${response.status}): ${cleanMsg}`);
   }
   return (await response.json()) as T;
 }
@@ -581,4 +617,53 @@ export async function fetchProviderModels(params: {
     .sort((a, b) => b.localeCompare(a));
   const unique = Array.from(new Set(ids)).map((id) => ({ id, label: id }));
   return unique.length > 0 ? unique : preset.models;
+}
+
+export async function testAiConnection(params: {
+  provider: AiProviderId;
+  endpoint: string;
+  apiKey: string;
+  model: string;
+}): Promise<{ ok: true; latencyMs: number; model: string }> {
+  const preset = AI_PROVIDER_PRESETS[params.provider];
+  const apiKey = params.apiKey.trim();
+  const endpoint = params.endpoint.trim() || preset.defaultEndpoint;
+  const model = params.model.trim() || preset.defaultModel;
+
+  if (preset.requiresKey && !apiKey) {
+    throw new Error(`Enter your ${preset.name} API key first.`);
+  }
+  if (!endpoint) {
+    throw new Error('Enter an API endpoint URL first.');
+  }
+  if (!model) {
+    throw new Error('Enter a model ID first.');
+  }
+
+  const start = Date.now();
+  const testParams: ProviderChatParams = {
+    provider: params.provider,
+    endpoint,
+    apiKey,
+    model,
+    prompt: 'Reply with OK.',
+    noteContext: 'Connection check.',
+  };
+
+  if (params.provider === 'gemini') {
+    await callGeminiGenerateContent(testParams);
+  } else if (params.provider === 'anthropic') {
+    await callAnthropicMessages(testParams);
+  } else {
+    await callOpenAiCompatibleChat({
+      ...testParams,
+      providerLabel: preset.name,
+    });
+  }
+
+  return {
+    ok: true,
+    latencyMs: Math.max(1, Date.now() - start),
+    model,
+  };
 }

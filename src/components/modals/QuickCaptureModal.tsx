@@ -46,26 +46,33 @@ export function QuickCaptureModal({
     setInterimVoice('');
     setVoiceError(null);
     setTarget(initialMode === 'task' ? 'task' : 'note');
+    let voiceDelayTimer: number | null = null;
     if (initialMode === 'voice' && isVoiceCaptureSupported()) {
-      setListening(true);
-      stopVoiceRef.current = startVoiceCapture({
-        onPartial: (text) => setInterimVoice(text),
-        onTranscript: (text) => {
-          setInterimVoice('');
-          setBody((prev) => (prev ? `${prev} ${text}` : text));
-        },
-        onEnd: () => {
-          setListening(false);
-          setInterimVoice('');
-        },
-        onError: (msg) => {
-          setListening(false);
-          setInterimVoice('');
-          setVoiceError(msg);
-        },
-      });
+      voiceDelayTimer = window.setTimeout(() => {
+        setListening(true);
+        stopVoiceRef.current = startVoiceCapture({
+          onPartial: (text) => setInterimVoice(text),
+          onTranscript: (text) => {
+            setInterimVoice('');
+            setBody((prev) => (prev ? `${prev} ${text}` : text));
+          },
+          onEnd: () => {
+            setListening(false);
+            setInterimVoice('');
+          },
+          onError: (msg) => {
+            setListening(false);
+            setInterimVoice('');
+            setVoiceError(msg);
+          },
+        });
+      }, 220);
     }
-    setTimeout(() => inputRef.current?.focus(), 20);
+    const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 20);
+    return () => {
+      window.clearTimeout(focusTimer);
+      if (voiceDelayTimer !== null) window.clearTimeout(voiceDelayTimer);
+    };
   }, [open, initialMode]);
 
   if (!open) return null;

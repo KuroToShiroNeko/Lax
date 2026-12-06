@@ -15,10 +15,14 @@
 -keepattributes SourceFile,LineNumberTable
 -keepattributes *Annotation*
 
-# Preserve Capacitor Bridge plugins and JS-exposed methods
+# Preserve Capacitor Bridge plugins, annotations, and reflective callbacks
+-keep class com.getcapacitor.annotation.** { *; }
 -keep class * extends com.getcapacitor.Plugin { *; }
+-keep public class com.lax.notes.LaxNativePlugin { *; }
 -keepclassmembers class * {
     @com.getcapacitor.PluginMethod <methods>;
+    @com.getcapacitor.annotation.PermissionCallback <methods>;
+    @com.getcapacitor.annotation.ActivityCallback <methods>;
 }
 -keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }
 

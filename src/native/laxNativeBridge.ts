@@ -9,6 +9,8 @@ interface LaxNativePlugin {
   minimizeApp(): Promise<void>;
   startVoiceDictation(): Promise<void>;
   stopVoiceDictation(): Promise<void>;
+  speakText(options: { text: string; rate?: number }): Promise<void>;
+  stopSpeaking(): Promise<void>;
   addListener(
     eventName: 'hardwareBackPressed',
     listenerFunc: () => void,
@@ -18,11 +20,11 @@ interface LaxNativePlugin {
     listenerFunc: (event: { text?: string }) => void,
   ): Promise<PluginListenerHandle>;
   addListener(
-    eventName: 'voiceError',
+    eventName: 'voiceError' | 'ttsError',
     listenerFunc: (event: { message?: string }) => void,
   ): Promise<PluginListenerHandle>;
   addListener(
-    eventName: 'voiceEnd',
+    eventName: 'voiceEnd' | 'ttsEnd',
     listenerFunc: () => void,
   ): Promise<PluginListenerHandle>;
 }
@@ -126,5 +128,59 @@ export function startNativeVoiceDictation(callbacks: {
   return () => {
     cleanup();
     void LaxNative.stopVoiceDictation().catch(() => undefined);
+  };
+}
+
+export function startNativeTtsPlayback(
+  text: string,
+  callbacks: {
+    rate?: number;
+    onEnd?: () => void;
+    onError?: (message: string) => void;
+  } = {},
+): () => void {
+  const handles: PluginListenerHandle[] = [];
+  let stopped = false;
+
+  const cleanup = () => {
+    stopped = true;
+    for (const h of handles) {
+      void h.remove();
+    }
+    handles.length = 0;
+  };
+
+  void Promise.all([
+    LaxNative.addListener('ttsEnd', () => {
+      if (!stopped) {
+        cleanup();
+        callbacks.onEnd?.();
+      }
+    }),
+    LaxNative.addListener('ttsError', (evt) => {
+      if (!stopped) {
+        const message = evt?.message || 'Speech synthesis failed.';
+        cleanup();
+        callbacks.onError?.(message);
+      }
+    }),
+  ]).then((registered) => {
+    if (stopped) {
+      for (const h of registered) void h.remove();
+      return;
+    }
+    handles.push(...registered);
+    void LaxNative.speakText({ text, rate: callbacks.rate ?? 1 }).catch((err) => {
+      if (stopped) return;
+      cleanup();
+      callbacks.onError?.(
+        err instanceof Error ? err.message : 'Unable to start speech playback.',
+      );
+    });
+  });
+
+  return () => {
+    cleanup();
+    void LaxNative.stopSpeaking().catch(() => undefined);
   };
 }

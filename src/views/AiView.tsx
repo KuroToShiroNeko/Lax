@@ -316,17 +316,27 @@ export function AiView({
           className="mb-3 px-4 py-2.5 rounded-2xl bg-red-500/15 border border-red-500/30 text-xs text-red-200 flex items-center justify-between gap-2"
         >
           <span className="break-words">{error}</span>
-          {failedPrompt && (
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              disabled={loading}
-              onClick={() => void runPrompt(failedPrompt)}
-              className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 text-[11px] font-semibold text-white hover:bg-white/20"
+              onClick={onOpenSettings}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 text-[11px] font-medium text-white hover:bg-white/20"
             >
-              <RotateCcw className="w-3 h-3" />
-              Retry
+              <Settings className="w-3 h-3" />
+              API Settings
             </button>
-          )}
+            {failedPrompt && (
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void runPrompt(failedPrompt)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 text-[11px] font-semibold text-white hover:bg-white/20"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Retry
+              </button>
+            )}
+          </div>
         </div>
       )}
 

@@ -1,13 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { listeners, removeHandleSpy, startVoiceSpy, stopVoiceSpy } = vi.hoisted(
-  () => ({
-    listeners: new Map<string, (evt: Record<string, unknown>) => void>(),
-    removeHandleSpy: vi.fn().mockResolvedValue(undefined),
-    startVoiceSpy: vi.fn().mockResolvedValue(undefined),
-    stopVoiceSpy: vi.fn().mockResolvedValue(undefined),
-  }),
-);
+const {
+  listeners,
+  removeHandleSpy,
+  startVoiceSpy,
+  stopVoiceSpy,
+  speakTextSpy,
+  stopSpeakingSpy,
+} = vi.hoisted(() => ({
+  listeners: new Map<string, (evt: Record<string, unknown>) => void>(),
+  removeHandleSpy: vi.fn().mockResolvedValue(undefined),
+  startVoiceSpy: vi.fn().mockResolvedValue(undefined),
+  stopVoiceSpy: vi.fn().mockResolvedValue(undefined),
+  speakTextSpy: vi.fn().mockResolvedValue(undefined),
+  stopSpeakingSpy: vi.fn().mockResolvedValue(undefined),
+}));
 
 vi.mock('@capacitor/core', () => ({
   Capacitor: {
@@ -25,10 +32,15 @@ vi.mock('@capacitor/core', () => ({
     ),
     startVoiceDictation: startVoiceSpy,
     stopVoiceDictation: stopVoiceSpy,
+    speakText: speakTextSpy,
+    stopSpeaking: stopSpeakingSpy,
   }),
 }));
 
-import { startNativeVoiceDictation } from './laxNativeBridge';
+import {
+  startNativeTtsPlayback,
+  startNativeVoiceDictation,
+} from './laxNativeBridge';
 
 describe('laxNativeBridge native voice listeners', () => {
   beforeEach(() => {
@@ -36,6 +48,8 @@ describe('laxNativeBridge native voice listeners', () => {
     removeHandleSpy.mockClear();
     startVoiceSpy.mockClear();
     stopVoiceSpy.mockClear();
+    speakTextSpy.mockClear();
+    stopSpeakingSpy.mockClear();
   });
 
   it('forwards voicePartial live interim events and removes listeners on voiceError', async () => {
@@ -71,5 +85,28 @@ describe('laxNativeBridge native voice listeners', () => {
 
     stop();
     expect(stopVoiceSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('plays and stops native Android TTS cleanly and notifies onEnd / onError', async () => {
+    const onEnd = vi.fn();
+    const onError = vi.fn();
+
+    const stopTts = startNativeTtsPlayback('Hello Lax listener.', {
+      onEnd,
+      onError,
+    });
+
+    await vi.waitFor(() => {
+      expect(speakTextSpy).toHaveBeenCalledWith({
+        text: 'Hello Lax listener.',
+        rate: 1,
+      });
+    });
+
+    listeners.get('ttsEnd')?.({});
+    expect(onEnd).toHaveBeenCalledTimes(1);
+
+    stopTts();
+    expect(stopSpeakingSpy).toHaveBeenCalledTimes(1);
   });
 });

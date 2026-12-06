@@ -93,10 +93,16 @@
         </provider>
     </application>
 
-    <!-- Package visibility for Android 11+ system SpeechRecognizer providers -->
+    <!-- Package visibility for Android 11+ system SpeechRecognizer, Voice Dialog, and TTS engines -->
     <queries>
         <intent>
             <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
     </queries>
 

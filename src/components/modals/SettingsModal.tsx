@@ -4,9 +4,12 @@ import { useLaxDb } from '../../context/LaxDbContext';
 import { useModalAccessibility } from '../../hooks/useModalAccessibility';
 import {
   AI_PROVIDER_PRESETS,
+  CUSTOM_ENDPOINT_TEMPLATES,
   fetchAvailableModels,
   resolveProviderId,
+  testAiConnection,
   type AiModelOption,
+  type CustomEndpointTemplate,
 } from '../../services/aiService';
 import type {
   AiProviderId,
@@ -17,7 +20,10 @@ import type {
 } from '../../types/lax';
 import { ProfileSettingsPanel } from '../settings/ProfileSettingsPanel';
 import { AppearanceSettingsPanel } from '../settings/AppearanceSettingsPanel';
-import { AiProviderSettingsPanel } from '../settings/AiProviderSettingsPanel';
+import {
+  AiProviderSettingsPanel,
+  type AiConnectionTestState,
+} from '../settings/AiProviderSettingsPanel';
 import { VaultSecurityPanel } from '../settings/VaultSecurityPanel';
 import { BackupExportPanel } from '../settings/BackupExportPanel';
 
@@ -62,6 +68,15 @@ export function SettingsModal({
     null,
   );
   const [fetchingModels, setFetchingModels] = useState(false);
+  const [aiTouched, setAiTouched] = useState(false);
+  const [connectionTest, setConnectionTest] = useState<AiConnectionTestState>({
+    status: 'idle',
+  });
+  const providerDraftsRef = useRef<
+    Partial<
+      Record<AiProviderId, { endpoint: string; apiKey: string; model: string }>
+    >
+  >({});
 
   const [theme, setTheme] = useState<ThemeMode>('dark');
   const [fontSize, setFontSize] = useState<FontSizeOption>('md');
@@ -96,6 +111,15 @@ export function SettingsModal({
     setEndpoint(saved?.endpoint || preset.defaultEndpoint);
     setApiKey(saved?.apiKey || '');
     setModel(saved?.model || preset.defaultModel);
+    providerDraftsRef.current = {
+      [resolved]: {
+        endpoint: saved?.endpoint || preset.defaultEndpoint,
+        apiKey: saved?.apiKey || '',
+        model: saved?.model || preset.defaultModel,
+      },
+    };
+    setAiTouched(false);
+    setConnectionTest({ status: 'idle' });
     setTheme(db.profile.theme ?? 'dark');
     setFontSize(db.profile.fontSize ?? 'md');
     setFontFamily(db.profile.fontFamily ?? 'sans');
@@ -128,13 +152,85 @@ export function SettingsModal({
   };
 
   const handleProviderChange = (nextProvider: AiProviderId) => {
+    providerDraftsRef.current[provider] = { endpoint, apiKey, model };
+    const restored = providerDraftsRef.current[nextProvider];
     const preset = AI_PROVIDER_PRESETS[nextProvider];
     setProvider(nextProvider);
-    setEndpoint(preset.defaultEndpoint);
-    setModel(preset.defaultModel);
+    setEndpoint(restored?.endpoint ?? preset.defaultEndpoint);
+    setApiKey(restored?.apiKey ?? '');
+    setModel(restored?.model ?? preset.defaultModel);
     setFetchedModels(null);
+    setConnectionTest({ status: 'idle' });
+    setAiTouched(true);
     setErrorMsg(null);
     setStatus(null);
+  };
+
+  const handleApplyCustomTemplate = (tpl: CustomEndpointTemplate) => {
+    setProvider('custom');
+    setEndpoint(tpl.endpoint);
+    setModel(tpl.defaultModel);
+    setFetchedModels(null);
+    setConnectionTest({ status: 'idle' });
+    setAiTouched(true);
+    setErrorMsg(null);
+  };
+
+  const handleSwitchSuggestedProvider = (
+    suggestedProvider: AiProviderId,
+    templateId?: string,
+  ) => {
+    const currentKey = apiKey.trim();
+    providerDraftsRef.current[provider] = { endpoint, apiKey: '', model };
+    const preset = AI_PROVIDER_PRESETS[suggestedProvider];
+    const tpl = templateId
+      ? CUSTOM_ENDPOINT_TEMPLATES.find((t) => t.id === templateId)
+      : undefined;
+    setProvider(suggestedProvider);
+    setEndpoint(tpl?.endpoint ?? preset.defaultEndpoint);
+    setModel(tpl?.defaultModel ?? preset.defaultModel);
+    setApiKey(currentKey);
+    setFetchedModels(null);
+    setConnectionTest({ status: 'idle' });
+    setAiTouched(true);
+    setErrorMsg(null);
+  };
+
+  const handleClearAiConfig = () => {
+    providerDraftsRef.current = {};
+    setApiKey('');
+    if (provider === 'custom') {
+      setEndpoint('');
+      setModel('');
+    }
+    setConnectionTest({ status: 'idle' });
+    setAiTouched(false);
+    updateProfile({ aiProvider: null });
+    showStatus('AI provider settings cleared.');
+  };
+
+  const handleTestConnection = async () => {
+    setErrorMsg(null);
+    setStatus(null);
+    setConnectionTest({ status: 'testing', message: 'Testing connection...' });
+    try {
+      const res = await testAiConnection({
+        provider,
+        endpoint,
+        apiKey,
+        model,
+      });
+      setConnectionTest({
+        status: 'ok',
+        message: `Connected to ${AI_PROVIDER_PRESETS[provider].name} (${res.model}) in ${res.latencyMs}ms.`,
+      });
+    } catch (err) {
+      setConnectionTest({
+        status: 'error',
+        message:
+          err instanceof Error ? err.message : 'AI connection test failed.',
+      });
+    }
   };
 
   const handleFetchModels = async () => {
@@ -177,6 +273,13 @@ export function SettingsModal({
       !trimmedModel
     ) {
       showError('Enter a Model ID for your Custom / LAN provider before saving.');
+      return;
+    }
+
+    if (aiTouched && preset.requiresKey && !trimmedKey) {
+      showError(
+        `Enter your ${preset.name} API key before saving (or tap Clear to disable AI).`,
+      );
       return;
     }
 
@@ -291,16 +394,33 @@ export function SettingsModal({
           provider={provider}
           onProviderChange={handleProviderChange}
           endpoint={endpoint}
-          onEndpointChange={setEndpoint}
+          onEndpointChange={(nextEp) => {
+            setEndpoint(nextEp);
+            setAiTouched(true);
+            setConnectionTest({ status: 'idle' });
+          }}
           apiKey={apiKey}
-          onApiKeyChange={setApiKey}
+          onApiKeyChange={(nextKey) => {
+            setApiKey(nextKey);
+            setAiTouched(true);
+            setConnectionTest({ status: 'idle' });
+          }}
           showApiKey={showApiKey}
           onToggleShowApiKey={() => setShowApiKey((v) => !v)}
           model={model}
-          onModelChange={setModel}
+          onModelChange={(nextModel) => {
+            setModel(nextModel);
+            setAiTouched(true);
+            setConnectionTest({ status: 'idle' });
+          }}
           modelOptions={modelOptions}
           fetchingModels={fetchingModels}
           onFetchModels={() => void handleFetchModels()}
+          connectionTest={connectionTest}
+          onTestConnection={() => void handleTestConnection()}
+          onApplyCustomTemplate={handleApplyCustomTemplate}
+          onSwitchSuggestedProvider={handleSwitchSuggestedProvider}
+          onClearAiConfig={handleClearAiConfig}
         />
 
         <button
@@ -337,7 +457,7 @@ export function SettingsModal({
         />
 
         <p className="text-center text-[10px] tracking-[0.18em] uppercase text-zinc-500 pt-2">
-          Lax v1.2.2 · Local-First Encrypted Notes
+          Lax v1.2.3 · Local-First Encrypted Notes
         </p>
       </form>
     </div>
