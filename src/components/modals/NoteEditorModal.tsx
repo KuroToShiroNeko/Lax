@@ -50,6 +50,7 @@ interface NoteEditorModalProps {
   onOpenNoteByTitle?: (title: string) => void;
   onSelectTag?: (tag: string) => void;
   onOpenSettings?: () => void;
+  requestCloseRef?: React.MutableRefObject<(() => void) | null>;
 }
 
 export function NoteEditorModal({
@@ -63,6 +64,7 @@ export function NoteEditorModal({
   onOpenNoteByTitle,
   onSelectTag,
   onOpenSettings,
+  requestCloseRef,
 }: NoteEditorModalProps) {
   const {
     db,
@@ -93,9 +95,12 @@ export function NoteEditorModal({
   const [aiBusy, setAiBusy] = useState(false);
   const [aiStatus, setAiStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [confirmDiscardAction, setConfirmDiscardAction] = useState<
+    { type: 'close' } | { type: 'navigate'; target: string } | null
+  >(null);
 
   const flushEditorRef = useRef<(() => string) | null>(null);
+  const peekEditorRef = useRef<(() => string) | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const initialSnapshotRef = useRef<string>('');
 
@@ -103,7 +108,7 @@ export function NoteEditorModal({
 
   useEffect(() => {
     if (!open) return;
-    setConfirmDiscard(false);
+    setConfirmDiscardAction(null);
     if (note) {
       setTitle(note.title);
       setContent(note.content);
@@ -160,23 +165,36 @@ export function NoteEditorModal({
     [note, getNoteRevisions, db.revisions],
   );
 
-  if (!open) return null;
-
-  const handleRequestClose = () => {
+  const isEditorDirty = (): boolean => {
+    const combined = peekEditorRef.current ? peekEditorRef.current() : content;
     const currentSnapshot = JSON.stringify({
       title,
-      content: flushEditorRef.current ? flushEditorRef.current() : content,
+      content: combined,
       category,
       folderId,
       pinned,
       properties,
     });
-    if (currentSnapshot !== initialSnapshotRef.current) {
-      setConfirmDiscard(true);
+    return currentSnapshot !== initialSnapshotRef.current;
+  };
+
+  const handleRequestClose = () => {
+    if (isEditorDirty()) {
+      setConfirmDiscardAction({ type: 'close' });
       return;
     }
     onClose();
   };
+
+  useEffect(() => {
+    if (!requestCloseRef) return;
+    requestCloseRef.current = handleRequestClose;
+    return () => {
+      requestCloseRef.current = null;
+    };
+  });
+
+  if (!open) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -252,11 +270,10 @@ export function NoteEditorModal({
           : action === 'tasks'
             ? '## Action Items'
             : '## Related Links';
-      setContent((prev) =>
-        prev.trimEnd()
-          ? `${prev.trimEnd()}\n\n${heading}\n${reply}`
-          : `${heading}\n${reply}`,
-      );
+      const nextWithAi = currentText.trimEnd()
+        ? `${currentText.trimEnd()}\n\n${heading}\n${reply}`
+        : `${heading}\n${reply}`;
+      setContent(nextWithAi);
       setAiStatus('Inserted AI output into your note.');
     } catch (err) {
       setAiStatus(err instanceof Error ? err.message : 'AI action failed.');
@@ -344,16 +361,20 @@ export function NoteEditorModal({
           </div>
         </div>
 
-        {confirmDiscard && (
+        {confirmDiscardAction && (
           <div
             role="alert"
             className="mb-2 px-4 py-2.5 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-xs text-amber-100 flex items-center justify-between gap-2"
           >
-            <span>Discard unsaved changes?</span>
+            <span>
+              {confirmDiscardAction.type === 'navigate'
+                ? `Discard unsaved changes and open "${confirmDiscardAction.target}"?`
+                : 'Discard unsaved changes?'}
+            </span>
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setConfirmDiscard(false)}
+                onClick={() => setConfirmDiscardAction(null)}
                 className="px-3 py-1 rounded-full glass-pill text-[11px] font-medium text-white"
               >
                 Keep Editing
@@ -361,8 +382,13 @@ export function NoteEditorModal({
               <button
                 type="button"
                 onClick={() => {
-                  setConfirmDiscard(false);
-                  onClose();
+                  const action = confirmDiscardAction;
+                  setConfirmDiscardAction(null);
+                  if (action.type === 'navigate') {
+                    onOpenNoteByTitle?.(action.target);
+                  } else {
+                    onClose();
+                  }
                 }}
                 className="px-3 py-1 rounded-full bg-red-500 text-white text-[11px] font-semibold"
               >
@@ -480,8 +506,19 @@ export function NoteEditorModal({
               revisions={revisions}
               onRestoreRevision={(revId) => {
                 const restored = restoreRevision(revId);
+                const nextProps = restored.properties ?? {};
                 setTitle(restored.title);
                 setContent(restored.content);
+                setProperties(nextProps);
+                setPropertyTypes(restored.propertyTypes ?? {});
+                initialSnapshotRef.current = JSON.stringify({
+                  title: restored.title,
+                  content: restored.content,
+                  category,
+                  folderId,
+                  pinned,
+                  properties: nextProps,
+                });
               }}
               aiBusy={aiBusy}
               aiStatus={aiStatus}
@@ -499,6 +536,10 @@ export function NoteEditorModal({
           attachments={attachments}
           onAddAttachment={addAttachment}
           onOpenWikilink={(targetTitle) => {
+            if (isEditorDirty()) {
+              setConfirmDiscardAction({ type: 'navigate', target: targetTitle });
+              return;
+            }
             onOpenNoteByTitle?.(targetTitle);
           }}
           onCreateWikilinkNote={(newTitle) =>
@@ -507,6 +548,7 @@ export function NoteEditorModal({
           onFilterTag={onSelectTag}
           readingMeasure={db.profile.readingMeasure ?? 'comfortable'}
           flushPendingRef={flushEditorRef}
+          peekPendingRef={peekEditorRef}
         />
       </form>
     </div>

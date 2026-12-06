@@ -47,11 +47,15 @@ public class LaxNativePlugin extends Plugin {
     private static WeakReference<LaxNativePlugin> activeInstance =
         new WeakReference<>(null);
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Object voiceLock = new Object();
+    private final Object ttsLock = new Object();
+
     private SpeechRecognizer speechRecognizer;
     private Runnable readinessWatchdog;
     private boolean voiceSessionActive = false;
     private boolean recognizerReady = false;
     private boolean voiceFallbackLaunched = false;
+    private long voiceSessionToken = 0L;
     private PluginCall pendingVoiceCall;
 
     private TextToSpeech textToSpeech;
@@ -147,6 +151,34 @@ public class LaxNativePlugin extends Plugin {
         call.resolve();
     }
 
+    private PluginCall takePendingVoiceCall() {
+        synchronized (voiceLock) {
+            PluginCall c = pendingVoiceCall;
+            pendingVoiceCall = null;
+            return c;
+        }
+    }
+
+    private void settleVoiceCallSuccess() {
+        PluginCall activeCall = takePendingVoiceCall();
+        if (activeCall != null) {
+            try {
+                activeCall.setKeepAlive(false);
+                activeCall.resolve();
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private void settleVoiceCallReject(String message) {
+        PluginCall activeCall = takePendingVoiceCall();
+        if (activeCall != null) {
+            try {
+                activeCall.setKeepAlive(false);
+                activeCall.reject(message);
+            } catch (Throwable ignored) {}
+        }
+    }
+
     @PluginMethod
     public void startVoiceDictation(PluginCall call) {
         AppCompatActivity activity = getActivity();
@@ -157,8 +189,18 @@ public class LaxNativePlugin extends Plugin {
             return;
         }
 
+        if (call != null) {
+            call.setKeepAlive(true);
+        }
+
         activity.runOnUiThread(() -> {
             try {
+                synchronized (voiceLock) {
+                    voiceSessionToken += 1L;
+                    pendingVoiceCall = call;
+                }
+                final long token = voiceSessionToken;
+
                 boolean hasRecordAudio =
                     ContextCompat.checkSelfPermission(
                         activity,
@@ -166,25 +208,25 @@ public class LaxNativePlugin extends Plugin {
                     ) == PackageManager.PERMISSION_GRANTED;
 
                 if (!hasRecordAudio && getPermissionState("microphone") != PermissionState.GRANTED) {
-                    pendingVoiceCall = call;
                     requestPermissionForAlias("microphone", call, "microphonePermsCallback");
                     return;
                 }
-                beginNativeDictation(call);
+                beginNativeDictation(token);
             } catch (Throwable err) {
+                synchronized (voiceLock) {
+                    voiceSessionActive = false;
+                }
                 emitVoiceError(
                     err.getMessage() != null ? err.getMessage() : "Unable to start voice capture."
                 );
                 emitVoiceEnd();
-                if (call != null) call.reject("Voice dictation failed.");
+                settleVoiceCallReject("Voice dictation failed.");
             }
         });
     }
 
     @PermissionCallback
     public void microphonePermsCallback(PluginCall call) {
-        PluginCall activeCall = call != null ? call : pendingVoiceCall;
-        pendingVoiceCall = null;
         AppCompatActivity activity = getActivity();
         boolean granted =
             getPermissionState("microphone") == PermissionState.GRANTED ||
@@ -194,55 +236,74 @@ public class LaxNativePlugin extends Plugin {
                     Manifest.permission.RECORD_AUDIO
                 ) == PackageManager.PERMISSION_GRANTED);
 
+        final long token;
+        synchronized (voiceLock) {
+            if (call != null) {
+                pendingVoiceCall = call;
+            }
+            token = voiceSessionToken;
+        }
+
         if (granted) {
-            beginNativeDictation(activeCall);
+            beginNativeDictation(token);
             return;
         }
         emitVoiceError("Microphone permission denied.");
         emitVoiceEnd();
-        if (activeCall != null) {
-            activeCall.reject("Microphone permission denied.");
-        }
+        settleVoiceCallReject("Microphone permission denied.");
     }
 
-    private void beginNativeDictation(PluginCall call) {
+    private void beginNativeDictation(long sessionToken) {
         AppCompatActivity activity = getActivity();
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
             emitVoiceError("Activity unavailable for voice capture.");
             emitVoiceEnd();
-            if (call != null) call.reject("Activity unavailable.");
+            settleVoiceCallReject("Activity unavailable.");
             return;
         }
 
         activity.runOnUiThread(() -> {
-            cancelWatchdog();
-            destroyRecognizerImmediate();
-            voiceSessionActive = true;
-            recognizerReady = false;
-            voiceFallbackLaunched = false;
-            pendingVoiceCall = call;
+            synchronized (voiceLock) {
+                if (sessionToken != voiceSessionToken) {
+                    return;
+                }
+                cancelWatchdog();
+                destroyRecognizerImmediate();
+                voiceSessionActive = true;
+                recognizerReady = false;
+                voiceFallbackLaunched = false;
+            }
 
             if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
-                launchSystemSpeechDialog(activity, call);
+                launchSystemSpeechDialog(activity, sessionToken);
                 return;
             }
 
             try {
                 speechRecognizer = SpeechRecognizer.createSpeechRecognizer(activity);
                 if (speechRecognizer == null) {
-                    launchSystemSpeechDialog(activity, call);
+                    launchSystemSpeechDialog(activity, sessionToken);
                     return;
                 }
                 speechRecognizer.setRecognitionListener(new RecognitionListener() {
                     @Override
                     public void onReadyForSpeech(Bundle params) {
-                        recognizerReady = true;
+                        synchronized (voiceLock) {
+                            if (sessionToken != voiceSessionToken || !voiceSessionActive) return;
+                            recognizerReady = true;
+                        }
                         cancelWatchdog();
+                        settleVoiceCallSuccess();
                     }
 
-                    @Override public void onBeginningOfSpeech() {
-                        recognizerReady = true;
+                    @Override
+                    public void onBeginningOfSpeech() {
+                        synchronized (voiceLock) {
+                            if (sessionToken != voiceSessionToken || !voiceSessionActive) return;
+                            recognizerReady = true;
+                        }
                         cancelWatchdog();
+                        settleVoiceCallSuccess();
                     }
 
                     @Override public void onRmsChanged(float rmsdB) {}
@@ -252,7 +313,17 @@ public class LaxNativePlugin extends Plugin {
                     @Override
                     public void onError(int error) {
                         cancelWatchdog();
-                        if (!voiceSessionActive || voiceFallbackLaunched) return;
+                        boolean readyAtError;
+                        synchronized (voiceLock) {
+                            if (
+                                sessionToken != voiceSessionToken ||
+                                !voiceSessionActive ||
+                                voiceFallbackLaunched
+                            ) {
+                                return;
+                            }
+                            readyAtError = recognizerReady;
+                        }
 
                         boolean shouldFallbackToDialog =
                             error == SpeechRecognizer.ERROR_CLIENT ||
@@ -264,12 +335,14 @@ public class LaxNativePlugin extends Plugin {
                             error == 13 || // ERROR_LANGUAGE_UNAVAILABLE
                             error == 15;   // ERROR_CANNOT_CHECK_SUPPORT
 
-                        if (!recognizerReady && shouldFallbackToDialog && canResolveSpeechIntent(activity)) {
-                            launchSystemSpeechDialog(activity, pendingVoiceCall);
+                        if (!readyAtError && shouldFallbackToDialog && canResolveSpeechIntent(activity)) {
+                            launchSystemSpeechDialog(activity, sessionToken);
                             return;
                         }
 
-                        voiceSessionActive = false;
+                        synchronized (voiceLock) {
+                            voiceSessionActive = false;
+                        }
                         destroyRecognizerImmediate();
                         String msg;
                         switch (error) {
@@ -292,12 +365,16 @@ public class LaxNativePlugin extends Plugin {
                         }
                         emitVoiceError(msg);
                         emitVoiceEnd();
+                        settleVoiceCallReject(msg);
                     }
 
                     @Override
                     public void onResults(Bundle results) {
                         cancelWatchdog();
-                        voiceSessionActive = false;
+                        synchronized (voiceLock) {
+                            if (sessionToken != voiceSessionToken) return;
+                            voiceSessionActive = false;
+                        }
                         ArrayList<String> matches = results != null
                             ? results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             : null;
@@ -308,11 +385,14 @@ public class LaxNativePlugin extends Plugin {
                         }
                         destroyRecognizerImmediate();
                         emitVoiceEnd();
+                        settleVoiceCallSuccess();
                     }
 
                     @Override
                     public void onPartialResults(Bundle partialResults) {
-                        if (!voiceSessionActive) return;
+                        synchronized (voiceLock) {
+                            if (sessionToken != voiceSessionToken || !voiceSessionActive) return;
+                        }
                         ArrayList<String> matches = partialResults != null
                             ? partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             : null;
@@ -328,26 +408,35 @@ public class LaxNativePlugin extends Plugin {
 
                 Intent intent = buildSpeechIntent(activity);
                 speechRecognizer.startListening(intent);
-                if (call != null) {
-                    call.resolve();
-                }
 
-                // Fallback to native Android speech prompt if headless recognizer stalls
+                // Fallback to native Android speech prompt if headless recognizer stalls before ready
                 readinessWatchdog = () -> {
-                    if (voiceSessionActive && !recognizerReady && !voiceFallbackLaunched) {
+                    boolean shouldTrigger;
+                    synchronized (voiceLock) {
+                        shouldTrigger =
+                            sessionToken == voiceSessionToken &&
+                            voiceSessionActive &&
+                            !recognizerReady &&
+                            !voiceFallbackLaunched;
+                    }
+                    if (shouldTrigger) {
                         if (canResolveSpeechIntent(activity)) {
-                            launchSystemSpeechDialog(activity, pendingVoiceCall);
+                            launchSystemSpeechDialog(activity, sessionToken);
                         } else {
-                            voiceSessionActive = false;
+                            synchronized (voiceLock) {
+                                voiceSessionActive = false;
+                            }
                             destroyRecognizerImmediate();
-                            emitVoiceError("Speech recognition service did not respond.");
+                            String timeoutMsg = "Speech recognition service did not respond.";
+                            emitVoiceError(timeoutMsg);
                             emitVoiceEnd();
+                            settleVoiceCallReject(timeoutMsg);
                         }
                     }
                 };
                 mainHandler.postDelayed(readinessWatchdog, 2400L);
             } catch (Throwable err) {
-                launchSystemSpeechDialog(activity, call);
+                launchSystemSpeechDialog(activity, sessionToken);
             }
         });
     }
@@ -374,19 +463,27 @@ public class LaxNativePlugin extends Plugin {
         }
     }
 
-    private void launchSystemSpeechDialog(AppCompatActivity activity, PluginCall call) {
-        if (voiceFallbackLaunched) return;
-        voiceFallbackLaunched = true;
+    private void launchSystemSpeechDialog(AppCompatActivity activity, long sessionToken) {
+        PluginCall activeCall;
+        synchronized (voiceLock) {
+            if (sessionToken != voiceSessionToken || voiceFallbackLaunched) return;
+            voiceFallbackLaunched = true;
+            activeCall = takePendingVoiceCall();
+        }
         cancelWatchdog();
         destroyRecognizerImmediate();
 
         if (!canResolveSpeechIntent(activity)) {
-            voiceSessionActive = false;
-            emitVoiceError("No speech recognition service is installed or enabled on this device.");
+            synchronized (voiceLock) {
+                voiceSessionActive = false;
+            }
+            String unavailableMsg = "No speech recognition service is installed or enabled on this device.";
+            emitVoiceError(unavailableMsg);
             emitVoiceEnd();
-            if (call != null) {
+            if (activeCall != null) {
                 try {
-                    call.reject("Speech recognition unavailable.");
+                    activeCall.setKeepAlive(false);
+                    activeCall.reject(unavailableMsg);
                 } catch (Throwable ignored) {}
             }
             return;
@@ -395,26 +492,38 @@ public class LaxNativePlugin extends Plugin {
         try {
             Intent speechIntent = buildSpeechIntent(activity);
             speechIntent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your note...");
-            if (call != null) {
-                startActivityForResult(call, speechIntent, "speechIntentCallback");
+            if (activeCall != null) {
+                activeCall.setKeepAlive(false);
+                startActivityForResult(activeCall, speechIntent, "speechIntentCallback");
             } else {
-                voiceSessionActive = false;
+                synchronized (voiceLock) {
+                    voiceSessionActive = false;
+                }
                 emitVoiceError("Unable to open voice prompt.");
                 emitVoiceEnd();
             }
         } catch (Throwable err) {
-            voiceSessionActive = false;
-            emitVoiceError(
-                err.getMessage() != null ? err.getMessage() : "Unable to launch voice input."
-            );
+            synchronized (voiceLock) {
+                voiceSessionActive = false;
+            }
+            String errMsg = err.getMessage() != null ? err.getMessage() : "Unable to launch voice input.";
+            emitVoiceError(errMsg);
             emitVoiceEnd();
+            if (activeCall != null) {
+                try {
+                    activeCall.reject(errMsg);
+                } catch (Throwable ignored) {}
+            }
         }
     }
 
     @ActivityCallback
     public void speechIntentCallback(PluginCall call, ActivityResult result) {
-        voiceSessionActive = false;
-        pendingVoiceCall = null;
+        synchronized (voiceLock) {
+            voiceSessionActive = false;
+            voiceFallbackLaunched = false;
+            pendingVoiceCall = null;
+        }
         try {
             if (result != null && result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
                 ArrayList<String> matches = result.getData().getStringArrayListExtra(
@@ -445,26 +554,49 @@ public class LaxNativePlugin extends Plugin {
     @PluginMethod
     public void stopVoiceDictation(PluginCall call) {
         cancelWatchdog();
-        voiceSessionActive = false;
+        synchronized (voiceLock) {
+            voiceSessionToken += 1L;
+            voiceSessionActive = false;
+            recognizerReady = false;
+            voiceFallbackLaunched = false;
+        }
+        settleVoiceCallSuccess();
         AppCompatActivity activity = getActivity();
         if (activity != null && !activity.isFinishing()) {
             activity.runOnUiThread(() -> {
                 if (speechRecognizer != null) {
                     try {
-                        speechRecognizer.stopListening();
-                    } catch (Throwable ignored) {
-                        // ignore
-                    }
+                        speechRecognizer.cancel();
+                    } catch (Throwable ignored) {}
+                    destroyRecognizerImmediate();
                 }
             });
+        } else {
+            destroyRecognizerImmediate();
         }
+        emitVoiceEnd();
         if (call != null) call.resolve();
     }
 
     @PluginMethod
     public void isTtsAvailable(PluginCall call) {
+        boolean available = false;
+        try {
+            synchronized (ttsLock) {
+                if (ttsReady && textToSpeech != null) {
+                    available = true;
+                }
+            }
+            if (!available && getContext() != null) {
+                PackageManager pm = getContext().getPackageManager();
+                Intent ttsIntent = new Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE);
+                available = pm != null && !pm.queryIntentServices(ttsIntent, 0).isEmpty();
+            }
+        } catch (Throwable ignored) {
+            available = false;
+        }
         JSObject ret = new JSObject();
-        ret.put("available", true);
+        ret.put("available", available);
         call.resolve(ret);
     }
 
@@ -486,40 +618,50 @@ public class LaxNativePlugin extends Plugin {
         final List<String> chunks = splitTtsChunks(text.trim(), 3200);
 
         activity.runOnUiThread(() -> {
-            ttsSessionToken += 1;
-            final int activeToken = ttsSessionToken;
-            ttsQueue.clear();
-            ttsQueue.addAll(chunks);
-            ttsIndex = 0;
-            ttsPendingRate = rate;
+            final int activeToken;
+            synchronized (ttsLock) {
+                ttsSessionToken += 1;
+                activeToken = ttsSessionToken;
+                ttsQueue.clear();
+                ttsQueue.addAll(chunks);
+                ttsIndex = 0;
+                ttsPendingRate = rate;
 
-            if (textToSpeech != null && ttsReady) {
-                startQueuedTtsChunk(activeToken);
-                call.resolve();
-                return;
+                if (textToSpeech != null && ttsReady) {
+                    startQueuedTtsChunkLocked(activeToken);
+                    call.resolve();
+                    return;
+                }
             }
 
             try {
-                if (textToSpeech != null) {
-                    try {
-                        textToSpeech.shutdown();
-                    } catch (Throwable ignored) {}
-                    textToSpeech = null;
-                    ttsReady = false;
+                synchronized (ttsLock) {
+                    if (textToSpeech != null) {
+                        try {
+                            textToSpeech.shutdown();
+                        } catch (Throwable ignored) {}
+                        textToSpeech = null;
+                        ttsReady = false;
+                    }
                 }
-                textToSpeech = new TextToSpeech(activity.getApplicationContext(), (status) -> {
+                TextToSpeech created = new TextToSpeech(activity.getApplicationContext(), (status) -> {
                     mainHandler.post(() -> {
-                        if (activeToken != ttsSessionToken) return;
-                        if (status != TextToSpeech.SUCCESS || textToSpeech == null) {
-                            ttsReady = false;
-                            emitTtsError("Android Text-to-Speech engine failed to initialize.");
-                            return;
+                        synchronized (ttsLock) {
+                            if (activeToken != ttsSessionToken) return;
+                            if (status != TextToSpeech.SUCCESS || textToSpeech == null) {
+                                ttsReady = false;
+                                emitTtsError("Android Text-to-Speech engine failed to initialize.");
+                                return;
+                            }
+                            configureTtsEngine(textToSpeech);
+                            ttsReady = true;
+                            startQueuedTtsChunkLocked(activeToken);
                         }
-                        configureTtsEngine(textToSpeech);
-                        ttsReady = true;
-                        startQueuedTtsChunk(activeToken);
                     });
                 });
+                synchronized (ttsLock) {
+                    textToSpeech = created;
+                }
                 call.resolve();
             } catch (Throwable err) {
                 emitTtsError(
@@ -532,14 +674,16 @@ public class LaxNativePlugin extends Plugin {
 
     @PluginMethod
     public void stopSpeaking(PluginCall call) {
-        ttsSessionToken += 1;
-        ttsQueue.clear();
-        ttsIndex = 0;
         mainHandler.post(() -> {
-            if (textToSpeech != null) {
-                try {
-                    textToSpeech.stop();
-                } catch (Throwable ignored) {}
+            synchronized (ttsLock) {
+                ttsSessionToken += 1;
+                ttsQueue.clear();
+                ttsIndex = 0;
+                if (textToSpeech != null) {
+                    try {
+                        textToSpeech.stop();
+                    } catch (Throwable ignored) {}
+                }
             }
         });
         if (call != null) call.resolve();
@@ -561,13 +705,15 @@ public class LaxNativePlugin extends Plugin {
                 @Override
                 public void onDone(String utteranceId) {
                     mainHandler.post(() -> {
-                        int expectedToken = parseTokenFromUtterance(utteranceId);
-                        if (expectedToken != ttsSessionToken) return;
-                        ttsIndex += 1;
-                        if (ttsIndex < ttsQueue.size()) {
-                            startQueuedTtsChunk(expectedToken);
-                        } else {
-                            notifyListeners("ttsEnd", new JSObject());
+                        synchronized (ttsLock) {
+                            int expectedToken = parseTokenFromUtterance(utteranceId);
+                            if (expectedToken != ttsSessionToken) return;
+                            ttsIndex += 1;
+                            if (ttsIndex < ttsQueue.size()) {
+                                startQueuedTtsChunkLocked(expectedToken);
+                            } else {
+                                notifyListeners("ttsEnd", new JSObject());
+                            }
                         }
                     });
                 }
@@ -575,8 +721,10 @@ public class LaxNativePlugin extends Plugin {
                 @Override
                 public void onError(String utteranceId) {
                     mainHandler.post(() -> {
-                        if (parseTokenFromUtterance(utteranceId) == ttsSessionToken) {
-                            emitTtsError("Android speech playback interrupted.");
+                        synchronized (ttsLock) {
+                            if (parseTokenFromUtterance(utteranceId) == ttsSessionToken) {
+                                emitTtsError("Android speech playback interrupted.");
+                            }
                         }
                     });
                 }
@@ -584,7 +732,7 @@ public class LaxNativePlugin extends Plugin {
         } catch (Throwable ignored) {}
     }
 
-    private void startQueuedTtsChunk(int token) {
+    private void startQueuedTtsChunkLocked(int token) {
         if (token != ttsSessionToken || textToSpeech == null || ttsIndex >= ttsQueue.size()) {
             if (token == ttsSessionToken) {
                 notifyListeners("ttsEnd", new JSObject());

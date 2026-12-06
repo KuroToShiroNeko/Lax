@@ -46,7 +46,7 @@ export interface TagTreeNode {
 
 function stripCodeBlocks(content: string): string {
   return content
-    .replace(/```[\s\S]*?```/g, (block) => block.replace(/[^\n]/g, ' '))
+    .replace(/```[\s\S]*?(?:```|$)/g, (block) => block.replace(/[^\n]/g, ' '))
     .replace(/`[^`\n]*`/g, (span) => ' '.repeat(span.length));
 }
 
@@ -135,10 +135,11 @@ export function buildNestedTagTree(notes: NoteRecord[]): TagTreeNode[] {
 }
 
 export function extractWikilinks(content: string): ParsedWikilink[] {
+  const cleaned = stripCodeBlocks(content);
   const results: ParsedWikilink[] = [];
   const regex = /\[\[([^[\]|]+?)(?:\|([^[\]]+?))?\]\]/g;
   let match: RegExpExecArray | null;
-  while ((match = regex.exec(content)) !== null) {
+  while ((match = regex.exec(cleaned)) !== null) {
     const target = match[1].trim();
     if (!target) continue;
     results.push({
@@ -193,15 +194,16 @@ export function extractUnlinkedMentions(
 
   for (const note of allNotes) {
     if (note.deletedAt || note.id === targetNote.id) continue;
-    const lines = note.content.split('\n');
-    for (let idx = 0; idx < lines.length; idx += 1) {
-      const line = lines[idx];
+    const rawLines = note.content.split('\n');
+    const cleanLines = stripCodeBlocks(note.content).split('\n');
+    for (let idx = 0; idx < cleanLines.length; idx += 1) {
+      const line = cleanLines[idx];
       const withoutLinks = line.replace(/\[\[[^\]]+\]\]/g, ' ');
       if (titleRegex.test(withoutLinks)) {
         matches.push({
           sourceNote: note,
           lineNumber: idx + 1,
-          snippet: line.trim(),
+          snippet: (rawLines[idx] ?? line).trim(),
         });
         break;
       }
@@ -217,23 +219,35 @@ export function linkUnlinkedMentionInContent(
 ): string {
   const escaped = title.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   if (!escaped) return content;
-  const regex = new RegExp(`(\\[\\[[^\\]]+\\]\\])|\\b(${escaped})\\b`, 'gi');
-  return content.replace(regex, (_full, existingLink, matchedTitle) => {
-    if (existingLink) return existingLink;
-    return `[[${matchedTitle}]]`;
-  });
+  const codeSplitter = /(```[\s\S]*?(?:```|$)|`[^`\n]*`)/g;
+  const linkRegex = new RegExp(`(\\[\\[[^\\]]+\\]\\])|\\b(${escaped})\\b`, 'gi');
+  return content
+    .split(codeSplitter)
+    .map((segment, idx) =>
+      idx % 2 === 1
+        ? segment
+        : segment.replace(linkRegex, (_full, existingLink, matchedTitle) => {
+            if (existingLink) return existingLink;
+            return `[[${matchedTitle}]]`;
+          }),
+    )
+    .join('');
 }
 
 export function extractTasksFromNote(note: NoteRecord): ParsedTaskItem[] {
   if (note.deletedAt) return [];
   const tasks: ParsedTaskItem[] = [];
-  const lines = note.content.split('\n');
+  const rawLines = note.content.split('\n');
+  const cleanLines = stripCodeBlocks(note.content).split('\n');
 
-  lines.forEach((line, lineIndex) => {
-    const match = line.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/);
+  cleanLines.forEach((cleanLine, lineIndex) => {
+    const match = cleanLine.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/);
     if (!match) return;
-    const checked = match[1].toLowerCase() === 'x';
-    const rawText = match[2];
+    const line = rawLines[lineIndex] ?? cleanLine;
+    const rawMatch = line.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/);
+    if (!rawMatch) return;
+    const checked = rawMatch[1].toLowerCase() === 'x';
+    const rawText = rawMatch[2];
 
     const dueMatch = rawText.match(/@due\((\d{4}-\d{2}-\d{2})\)/);
     const doneMatch = rawText.match(/@done\(([^)]+)\)/);

@@ -71,7 +71,19 @@ export function KnowledgeGraphModal({
    * MAX_RENDERED_NOTES so 10,000-note vaults never run O(N^2) loops or stall SVG DOM.
    */
   const graph = useMemo(() => {
-    const active = notes.filter((n) => !n.deletedAt).slice(0, MAX_RENDERED_NOTES);
+    const allActive = notes.filter((n) => !n.deletedAt);
+    const active =
+      allActive.length <= MAX_RENDERED_NOTES
+        ? allActive
+        : [...allActive]
+            .sort((a, b) => {
+              const aLinks = a.content.includes('[[') ? 1 : 0;
+              const bLinks = b.content.includes('[[') ? 1 : 0;
+              if (aLinks !== bLinks) return bLinks - aLinks;
+              if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+              return b.updatedAt.localeCompare(a.updatedAt);
+            })
+            .slice(0, MAX_RENDERED_NOTES);
     const nodes: GraphNode[] = [];
     const edges: GraphEdge[] = [];
     const noteIdxById = new Map<string, number>();
@@ -151,7 +163,7 @@ export function KnowledgeGraphModal({
     return {
       nodes,
       edges,
-      totalNotes: notes.filter((n) => !n.deletedAt).length,
+      totalNotes: allActive.length,
     };
   }, [notes, showTagHubs]);
 

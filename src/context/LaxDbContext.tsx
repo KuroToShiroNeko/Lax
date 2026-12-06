@@ -32,6 +32,7 @@ import type {
   TaskPriority,
 } from '../markdown/parsers';
 import { VaultSearchIndex } from '../search/vaultIndex';
+import type { AgentPendingProposal } from '../services/aiTools';
 import {
   buildWidgetSnapshot,
   consumePendingWidgetToggles,
@@ -95,6 +96,9 @@ interface LaxDbContextValue {
   lockVault: () => void;
   disableVaultLock: () => Promise<void>;
   resetDatabase: () => void;
+  pendingAiProposals: AgentPendingProposal[];
+  addPendingAiProposal: (proposal: AgentPendingProposal) => void;
+  dismissPendingAiProposal: (id: string) => void;
 }
 
 const LaxDbContext = createContext<LaxDbContextValue | null>(null);
@@ -141,6 +145,9 @@ export function LaxDbProvider({ children }: { children: React.ReactNode }) {
   const indexRef = useRef<VaultSearchIndex>(new VaultSearchIndex());
   const [widgetSyncReady, setWidgetSyncReady] = useState(false);
   const [persistenceError, setPersistenceError] = useState<string | null>(null);
+  const [pendingAiProposals, setPendingAiProposals] = useState<
+    AgentPendingProposal[]
+  >([]);
 
   useEffect(() => {
     let mounted = true;
@@ -198,74 +205,94 @@ export function LaxDbProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const value = useMemo<LaxDbContextValue>(() => {
-    const activeFolders = db.folders
-      .filter((f) => !f.deletedAt)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const activeFolders = useMemo(
+    () =>
+      db.folders
+        .filter((f) => !f.deletedAt)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    [db.folders],
+  );
 
-    const activeNotes = db.notes
-      .filter((n) => !n.deletedAt)
-      .sort((a, b) => {
-        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-        return b.updatedAt.localeCompare(a.updatedAt);
-      });
+  const activeNotes = useMemo(
+    () =>
+      db.notes
+        .filter((n) => !n.deletedAt)
+        .sort((a, b) => {
+          if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+          return b.updatedAt.localeCompare(a.updatedAt);
+        }),
+    [db.notes],
+  );
 
-    const attachments = db.attachments ?? [];
+  const attachments = db.attachments ?? [];
+
+  const indexedDerived = useMemo(() => {
     indexRef.current.sync(activeNotes, activeFolders, attachments);
-
     return {
-      db,
-      activeFolders,
-      activeNotes,
-      attachments,
-      vaultIndex: indexRef.current,
       knownTags: indexRef.current.getKnownTags(),
       tagTree: indexRef.current.getTagTree(),
       allTasks: indexRef.current.getAllTasks(),
-      vaultLocked,
-      persistenceError,
+    };
+  }, [activeNotes, activeFolders, attachments]);
+
+  const actions = useMemo(
+    () => ({
       clearPersistenceError: () => setPersistenceError(null),
-      unreadNotificationsCount: db.notifications.filter((n) => !n.read).length,
-      updateProfile: (patch) => laxDb.profileRepo.update(patch),
-      createFolder: (input) => laxDb.foldersRepo.create(input),
-      renameFolder: (id, name) => laxDb.foldersRepo.rename(id, name),
-      deleteFolder: (id) => laxDb.foldersRepo.delete(id),
-      queryNotes: (options) => laxDb.notesRepo.list(options),
-      getOrCreateDailyNote: (dateStr) =>
+      updateProfile: (patch: Partial<UserProfile>) =>
+        laxDb.profileRepo.update(patch),
+      createFolder: (input: CreateFolderInput) => laxDb.foldersRepo.create(input),
+      renameFolder: (id: string, name: string) =>
+        laxDb.foldersRepo.rename(id, name),
+      deleteFolder: (id: string) => laxDb.foldersRepo.delete(id),
+      queryNotes: (options?: NoteQueryOptions) => laxDb.notesRepo.list(options),
+      getOrCreateDailyNote: (dateStr?: string) =>
         laxDb.notesRepo.getOrCreateDailyNote(dateStr),
-      createNote: (input) => laxDb.notesRepo.create(input),
-      updateNote: (id, patch) => laxDb.notesRepo.update(id, patch),
-      deleteNote: (id) => laxDb.notesRepo.delete(id),
-      toggleTaskAtLine: (noteId, lineIndex, checked) =>
-        laxDb.notesRepo.toggleTaskAtLine(noteId, lineIndex, checked),
-      updateTaskMetadataAtLine: (noteId, lineIndex, patch) =>
-        laxDb.notesRepo.updateTaskMetadataAtLine(noteId, lineIndex, patch),
-      getNoteRevisions: (noteId) => laxDb.revisionsRepo.listForNote(noteId),
-      restoreRevision: (revisionId) => laxDb.revisionsRepo.restore(revisionId),
-      addAttachment: (input) => laxDb.attachmentsRepo.add(input),
-      updateAttachmentText: (id, text) =>
+      createNote: (input: CreateNoteInput) => laxDb.notesRepo.create(input),
+      updateNote: (id: string, patch: UpdateNotePatch) =>
+        laxDb.notesRepo.update(id, patch),
+      deleteNote: (id: string) => laxDb.notesRepo.delete(id),
+      toggleTaskAtLine: (
+        noteId: string,
+        lineIndex: number,
+        checked: boolean,
+      ) => laxDb.notesRepo.toggleTaskAtLine(noteId, lineIndex, checked),
+      updateTaskMetadataAtLine: (
+        noteId: string,
+        lineIndex: number,
+        patch: { dueDate?: string | null; priority?: TaskPriority },
+      ) => laxDb.notesRepo.updateTaskMetadataAtLine(noteId, lineIndex, patch),
+      getNoteRevisions: (noteId: string) =>
+        laxDb.revisionsRepo.listForNote(noteId),
+      restoreRevision: (revisionId: string) =>
+        laxDb.revisionsRepo.restore(revisionId),
+      addAttachment: (input: CreateAttachmentInput) =>
+        laxDb.attachmentsRepo.add(input),
+      updateAttachmentText: (id: string, text: string) =>
         laxDb.attachmentsRepo.updateExtractedText(id, text),
-      deleteAttachment: (id) => laxDb.attachmentsRepo.delete(id),
-      createPodcast: (input) => laxDb.podcastsRepo.create(input),
-      deletePodcast: (id) => laxDb.podcastsRepo.delete(id),
-      appendChatMessage: (input) => {
+      deleteAttachment: (id: string) => laxDb.attachmentsRepo.delete(id),
+      createPodcast: (input: CreatePodcastInput) =>
+        laxDb.podcastsRepo.create(input),
+      deletePodcast: (id: string) => laxDb.podcastsRepo.delete(id),
+      appendChatMessage: (input: CreateChatMessageInput) => {
         laxDb.chatRepo.append(input);
       },
       clearChat: () => laxDb.chatRepo.clear(),
       markAllNotificationsRead: () => laxDb.notificationsRepo.markAllRead(),
       clearNotifications: () => laxDb.notificationsRepo.clear(),
-      exportJson: (options) => laxDb.exportJson(options),
-      importJson: (json, merge) => {
+      exportJson: (options?: { includeSecrets?: boolean }) =>
+        laxDb.exportJson(options),
+      importJson: (json: string, merge?: boolean) => {
         laxDb.importJson(json, merge);
       },
       exportZipBytes: () => laxDb.exportZipBytes(),
-      importZipBytes: (bytes) => laxDb.importZipBytes(bytes),
-      importMarkdownFiles: (files) => laxDb.importMarkdownFiles(files),
-      enableVaultLock: async (passphrase, encryptAtRest = true) => {
+      importZipBytes: (bytes: Uint8Array) => laxDb.importZipBytes(bytes),
+      importMarkdownFiles: (files: Array<{ name: string; content: string }>) =>
+        laxDb.importMarkdownFiles(files),
+      enableVaultLock: async (passphrase: string, encryptAtRest = true) => {
         await laxDb.vaultSecurity.enable(passphrase, encryptAtRest);
         setVaultLocked(false);
       },
-      unlockVault: async (passphrase) => {
+      unlockVault: async (passphrase: string) => {
         const ok = await laxDb.vaultSecurity.unlock(passphrase);
         if (ok) {
           setVaultLocked(false);
@@ -275,6 +302,7 @@ export function LaxDbProvider({ children }: { children: React.ReactNode }) {
       },
       lockVault: () => {
         laxDb.vaultSecurity.lock();
+        setPendingAiProposals([]);
         setVaultLocked(true);
       },
       disableVaultLock: async () => {
@@ -284,10 +312,47 @@ export function LaxDbProvider({ children }: { children: React.ReactNode }) {
       },
       resetDatabase: () => {
         laxDb.resetDatabase();
+        setPendingAiProposals([]);
         setVaultLocked(false);
       },
-    };
-  }, [db, vaultLocked, persistenceError]);
+      addPendingAiProposal: (proposal: AgentPendingProposal) => {
+        setPendingAiProposals((prev) => [...prev, proposal]);
+      },
+      dismissPendingAiProposal: (id: string) => {
+        setPendingAiProposals((prev) => prev.filter((p) => p.id !== id));
+      },
+    }),
+    [],
+  );
+
+  const value = useMemo<LaxDbContextValue>(
+    () => ({
+      db,
+      activeFolders,
+      activeNotes,
+      attachments,
+      vaultIndex: indexRef.current,
+      knownTags: indexedDerived.knownTags,
+      tagTree: indexedDerived.tagTree,
+      allTasks: indexedDerived.allTasks,
+      vaultLocked,
+      persistenceError,
+      pendingAiProposals,
+      unreadNotificationsCount: db.notifications.filter((n) => !n.read).length,
+      ...actions,
+    }),
+    [
+      db,
+      activeFolders,
+      activeNotes,
+      attachments,
+      indexedDerived,
+      vaultLocked,
+      persistenceError,
+      pendingAiProposals,
+      actions,
+    ],
+  );
 
   useEffect(() => {
     if (!widgetSyncReady) return;

@@ -1,5 +1,6 @@
 import {
   LAX_DB_STORAGE_KEY,
+  LAX_SCHEMA_VERSION,
   createEmptyDatabase,
   isValidLaxDatabase,
   migrateDatabase,
@@ -13,7 +14,11 @@ import {
 } from '../storage/indexedDbAdapter';
 import type { IVaultStorageAdapter } from '../storage/adapter';
 import { WriteQueue } from '../storage/writeQueue';
-import { isEncryptedEnvelope } from '../storage/crypto';
+import {
+  createEncryptedIdbSentinel,
+  isEncryptedEnvelope,
+  isEncryptedIdbSentinel,
+} from '../storage/crypto';
 import { createVaultSecurityController } from './vaultSecurity';
 import {
   createFoldersRepo,
@@ -92,7 +97,7 @@ export function createLaxDb(
       const raw = storage.getItem(LAX_DB_STORAGE_KEY);
       if (!raw) return createEmptyDatabase();
       const parsed: unknown = JSON.parse(raw);
-      if (isEncryptedEnvelope(parsed)) {
+      if (isEncryptedEnvelope(parsed) || isEncryptedIdbSentinel(parsed)) {
         vaultLocked = true;
         return createEmptyDatabase();
       }
@@ -117,15 +122,33 @@ export function createLaxDb(
     persistenceListeners.forEach((listener) => listener(message));
   };
 
+  const scrubPlaintextAndWriteEncryptedFallback = (
+    storage: Storage | null,
+    serialized: string,
+  ) => {
+    if (!storage) return;
+    try {
+      storage.setItem(LAX_DB_STORAGE_KEY, serialized);
+    } catch {
+      // Encrypted vault exceeded localStorage quota: never leave plaintext behind!
+      try {
+        storage.setItem(LAX_DB_STORAGE_KEY, createEncryptedIdbSentinel());
+      } catch {
+        storage.removeItem(LAX_DB_STORAGE_KEY);
+      }
+    }
+  };
+
   const enqueuePersist = (snapshot: LaxDatabase) => {
+    const keyForSnapshot = activeEncryptionKey;
     const useSeparateAttachments = Boolean(
       adapter?.saveAttachment && !snapshot.profile.vaultSecurity?.encryptAtRest,
     );
-    return writeQueue.enqueue(async () => {
+    return writeQueue.scheduleLatest(async () => {
       try {
         const serialized = await serializeDatabaseForPersistence(
           snapshot,
-          activeEncryptionKey,
+          keyForSnapshot,
           useSeparateAttachments,
         );
         if (adapter) {
@@ -133,10 +156,13 @@ export function createLaxDb(
         }
         const storage = getStorage();
         if (storage && snapshot.profile.vaultSecurity?.encryptAtRest) {
+          scrubPlaintextAndWriteEncryptedFallback(storage, serialized);
+        } else if (storage && adapter && snapshot.notes.length > 250) {
+          // Large vaults avoid sync main-thread stringify; mirror best-effort in background
           try {
             storage.setItem(LAX_DB_STORAGE_KEY, serialized);
           } catch {
-            // Adapter holds full encrypted vault when localStorage exceeds quota
+            // IndexedDB holds full authoritative snapshot when >5MB
           }
         }
         notifyPersistenceError(null);
@@ -150,9 +176,21 @@ export function createLaxDb(
     });
   };
 
+  const ensureNormalized = (db: LaxDatabase): LaxDatabase => {
+    if (
+      db.meta?.schemaVersion === LAX_SCHEMA_VERSION &&
+      Boolean(db.meta.deviceId) &&
+      Array.isArray(db.revisions) &&
+      Array.isArray(db.attachments)
+    ) {
+      return db;
+    }
+    return migrateDatabase(db);
+  };
+
   const write = (nextDb: LaxDatabase): LaxDatabase => {
     const now = new Date().toISOString();
-    const migrated = migrateDatabase(nextDb);
+    const migrated = ensureNormalized(nextDb);
     const stamped: LaxDatabase = {
       ...migrated,
       meta: {
@@ -163,7 +201,24 @@ export function createLaxDb(
     cachedDb = stamped;
 
     const storage = getStorage();
-    if (storage && !stamped.profile.vaultSecurity?.encryptAtRest) {
+    if (storage && stamped.profile.vaultSecurity?.encryptAtRest) {
+      // Synchronously scrub any legacy unencrypted snapshot before async encrypt finishes
+      try {
+        const existingRaw = storage.getItem(LAX_DB_STORAGE_KEY);
+        if (existingRaw) {
+          const parsed: unknown = JSON.parse(existingRaw);
+          if (!isEncryptedEnvelope(parsed) && !isEncryptedIdbSentinel(parsed)) {
+            storage.setItem(LAX_DB_STORAGE_KEY, createEncryptedIdbSentinel());
+          }
+        }
+      } catch {
+        storage.setItem(LAX_DB_STORAGE_KEY, createEncryptedIdbSentinel());
+      }
+    } else if (
+      storage &&
+      !stamped.profile.vaultSecurity?.encryptAtRest &&
+      (!adapter || stamped.notes.length <= 250)
+    ) {
       const mirror: LaxDatabase = adapter?.saveAttachment
         ? { ...stamped, attachments: [] }
         : stamped;
@@ -289,6 +344,9 @@ export function createLaxDb(
     adapter,
     readCurrent: read,
     updateProfile: (patch) => profileRepo.update(patch),
+    persistDatabase: (nextDb) => {
+      write(nextDb);
+    },
     setMemoryState: ({ cachedDb: nextDb, key, locked }) => {
       cachedDb = nextDb;
       activeEncryptionKey = key;

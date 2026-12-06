@@ -67,6 +67,22 @@ export function MarkdownBlockRenderer({
                     draft: e.target.value,
                   })
                 }
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    onSetEditingBlock(null);
+                  } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                    e.preventDefault();
+                    const next = replaceLinesRange(
+                      value,
+                      editingBlockRange.startLine,
+                      editingBlockRange.endLine,
+                      editingBlockRange.draft,
+                    );
+                    onCommit(next, false);
+                    onSetEditingBlock(null);
+                  }
+                }}
                 autoFocus
                 className="w-full bg-transparent text-sm text-white focus:outline-none resize-y"
               />

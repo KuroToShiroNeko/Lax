@@ -19,6 +19,7 @@ export interface VaultSecurityDeps {
   adapter: IVaultStorageAdapter | null;
   readCurrent: () => LaxDatabase;
   updateProfile: (patch: Partial<UserProfile>) => void;
+  persistDatabase?: (db: LaxDatabase) => void;
   setMemoryState: (next: {
     cachedDb: LaxDatabase | null;
     key: CryptoKey | null;
@@ -218,6 +219,9 @@ export function createVaultSecurityController(deps: VaultSecurityDeps) {
               }
             }
             deps.setMemoryState({ cachedDb: migrated, key, locked: false });
+            if (!verifierHash.startsWith('v2:') && deps.persistDatabase) {
+              deps.persistDatabase(migrated);
+            }
             return true;
           }
         }

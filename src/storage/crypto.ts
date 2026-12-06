@@ -150,6 +150,33 @@ export async function decryptPayload(
   return new TextDecoder().decode(decrypted);
 }
 
+export interface EncryptedIdbSentinel {
+  v: 1;
+  alg: 'AES-256-GCM';
+  idbOnly: true;
+}
+
+export function createEncryptedIdbSentinel(): string {
+  const sentinel: EncryptedIdbSentinel = {
+    v: 1,
+    alg: 'AES-256-GCM',
+    idbOnly: true,
+  };
+  return JSON.stringify(sentinel);
+}
+
+export function isEncryptedIdbSentinel(
+  value: unknown,
+): value is EncryptedIdbSentinel {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<EncryptedIdbSentinel>;
+  return (
+    candidate.v === 1 &&
+    candidate.alg === 'AES-256-GCM' &&
+    candidate.idbOnly === true
+  );
+}
+
 export function isEncryptedEnvelope(value: unknown): value is EncryptedEnvelope {
   if (!value || typeof value !== 'object') return false;
   const candidate = value as Partial<EncryptedEnvelope>;

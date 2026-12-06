@@ -17,7 +17,6 @@ import {
   compileNotesIntoOutline,
   isAiConfigured,
   resolveProviderId,
-  type AgentPendingProposal,
   type AgentToolExecutionLog,
 } from '../services/aiService';
 
@@ -56,6 +55,9 @@ export function AiView({
     deleteNote,
     getOrCreateDailyNote,
     toggleTaskAtLine,
+    pendingAiProposals,
+    addPendingAiProposal,
+    dismissPendingAiProposal,
   } = useLaxDb();
   const [prompt, setPrompt] = useState('');
   const [failedPrompt, setFailedPrompt] = useState<string | null>(null);
@@ -64,7 +66,6 @@ export function AiView({
   const [error, setError] = useState<string | null>(null);
   const [selectedNoteIds, setSelectedNoteIds] = useState<string[]>([]);
   const [lastToolLogs, setLastToolLogs] = useState<AgentToolExecutionLog[]>([]);
-  const [pendingProposals, setPendingProposals] = useState<AgentPendingProposal[]>([]);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const configured = isAiConfigured(db.profile.aiProvider);
@@ -122,8 +123,7 @@ export function AiView({
           folders: activeFolders,
           index: vaultIndex,
           requireDestructiveConfirm: true,
-          onPendingProposal: (proposal) =>
-            setPendingProposals((prev) => [...prev, proposal]),
+          onPendingProposal: (proposal) => addPendingAiProposal(proposal),
           createNote,
           updateNote,
           deleteNote,
@@ -353,7 +353,7 @@ export function AiView({
         </div>
       )}
 
-      {pendingProposals.map((proposal) => (
+      {pendingAiProposals.map((proposal) => (
         <div
           key={proposal.id}
           role="alert"
@@ -363,11 +363,7 @@ export function AiView({
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() =>
-                setPendingProposals((prev) =>
-                  prev.filter((p) => p.id !== proposal.id),
-                )
-              }
+              onClick={() => dismissPendingAiProposal(proposal.id)}
               className="px-2.5 py-1 rounded-full glass-pill text-[10px] text-white"
             >
               Reject
@@ -380,9 +376,7 @@ export function AiView({
                 } else if (proposal.nextContent !== undefined) {
                   updateNote(proposal.noteId, { content: proposal.nextContent });
                 }
-                setPendingProposals((prev) =>
-                  prev.filter((p) => p.id !== proposal.id),
-                );
+                dismissPendingAiProposal(proposal.id);
                 setLastToolLogs((prev) => [
                   ...prev,
                   { tool: proposal.tool, summary: `Confirmed: ${proposal.summary}` },

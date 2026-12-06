@@ -35,6 +35,7 @@ interface HybridMarkdownEditorProps {
   onFilterTag?: (tag: string) => void;
   readingMeasure?: 'comfortable' | 'wide';
   flushPendingRef?: React.MutableRefObject<(() => string) | null>;
+  peekPendingRef?: React.MutableRefObject<(() => string) | null>;
 }
 
 export function HybridMarkdownEditor({
@@ -49,6 +50,7 @@ export function HybridMarkdownEditor({
   onFilterTag,
   readingMeasure = 'comfortable',
   flushPendingRef,
+  peekPendingRef,
 }: HybridMarkdownEditorProps) {
   const [mode, setMode] = useState<'hybrid' | 'source'>('hybrid');
   const [editingBlockRange, setEditingBlockRange] =
@@ -83,10 +85,10 @@ export function HybridMarkdownEditor({
   }, []);
 
   /**
-   * Flushes BOTH any open inline block edit (`editingBlockRange`) AND any pending
-   * `quickAppendText` so Save / mode switches never drop unapplied edits.
+   * Computes combined content non-destructively without closing inline blocks
+   * or clearing the quick-append field (used for dirty-state checks).
    */
-  const flushAllPendingEdits = (): string => {
+  const computeCombinedContent = (): string => {
     let next = value;
     if (editingBlockRange) {
       next = replaceLinesRange(
@@ -95,11 +97,24 @@ export function HybridMarkdownEditor({
         editingBlockRange.endLine,
         editingBlockRange.draft,
       );
-      setEditingBlockRange(null);
     }
     const pending = quickAppendText.trimEnd();
     if (pending) {
       next = next.trimEnd() ? `${next.trimEnd()}\n${pending}` : pending;
+    }
+    return next;
+  };
+
+  /**
+   * Flushes BOTH any open inline block edit (`editingBlockRange`) AND any pending
+   * `quickAppendText` so Save / mode switches never drop unapplied edits.
+   */
+  const flushAllPendingEdits = (): string => {
+    const next = computeCombinedContent();
+    if (editingBlockRange) {
+      setEditingBlockRange(null);
+    }
+    if (quickAppendText.trimEnd()) {
       setQuickAppendText('');
     }
     if (next !== value) {
@@ -109,10 +124,15 @@ export function HybridMarkdownEditor({
   };
 
   useEffect(() => {
-    if (!flushPendingRef) return;
-    flushPendingRef.current = flushAllPendingEdits;
+    if (flushPendingRef) {
+      flushPendingRef.current = flushAllPendingEdits;
+    }
+    if (peekPendingRef) {
+      peekPendingRef.current = computeCombinedContent;
+    }
     return () => {
-      flushPendingRef.current = null;
+      if (flushPendingRef) flushPendingRef.current = null;
+      if (peekPendingRef) peekPendingRef.current = null;
     };
   });
 

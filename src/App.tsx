@@ -85,6 +85,7 @@ function LaxWorkspace() {
   const [graphOpen, setGraphOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const pendingWidgetActionRef = useRef<WidgetLaunchAction | null>(null);
+  const editorRequestCloseRef = useRef<(() => void) | null>(null);
   const [introActive, setIntroActive] = useState<boolean>(() => {
     if (db.profile.startupAnimation === false) return false;
     try {
@@ -218,7 +219,10 @@ function LaxWorkspace() {
       else if (notificationsOpen) setNotificationsOpen(false);
       else if (settingsOpen) setSettingsOpen(false);
       else if (graphOpen) setGraphOpen(false);
-      else if (editorOpen) setEditorOpen(false);
+      else if (editorOpen) {
+        if (editorRequestCloseRef.current) editorRequestCloseRef.current();
+        else setEditorOpen(false);
+      }
     },
   });
 
@@ -231,7 +235,10 @@ function LaxWorkspace() {
     else if (notificationsOpen) setNotificationsOpen(false);
     else if (settingsOpen) setSettingsOpen(false);
     else if (graphOpen) setGraphOpen(false);
-    else if (editorOpen) setEditorOpen(false);
+    else if (editorOpen) {
+      if (editorRequestCloseRef.current) editorRequestCloseRef.current();
+      else setEditorOpen(false);
+    }
     else if (subView !== 'none') setSubView('none');
     else if (activeTab !== 'home') setActiveTab('home');
     else void minimizeLaxApp();
@@ -439,6 +446,7 @@ function LaxWorkspace() {
           setActiveTab('discover');
         }}
         onOpenSettings={() => setSettingsOpen(true)}
+        requestCloseRef={editorRequestCloseRef}
       />
 
       <FolderModal
